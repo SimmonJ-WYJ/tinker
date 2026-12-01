@@ -15,3 +15,14 @@ test('the bridge transmits the exact page and rejects a reply with identical lin
   page = 1
   await expect(api.read('w', selection)).rejects.toThrow('invalidReply')
 })
+
+test('search transmits only the explicit query and workspace to the document command', async () => {
+  const calls: unknown[] = []
+  const result = { hits: [{ documentId: 'd', filename: 'test.md', startLine: 2, endLine: 2, snippet: 'found' }], truncated: false }
+  const api = createProjectDocuments(async <T>(name: string, args?: Record<string, unknown>) => {
+    calls.push([name, args])
+    return { value: result } as T
+  })
+  expect(await api.search('work', 'found')).toEqual(result)
+  expect(calls).toEqual([['searchProjectDocuments', { workspaceId: 'work', query: 'found' }]])
+})

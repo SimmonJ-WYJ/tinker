@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 use std::path::Path;
 
 pub(crate) const DOCUMENT_EXTENSIONS: &[&str] = &["txt", "md", "markdown", "pdf"];
+pub(crate) const MAX_SEARCH_QUERY_BYTES: usize = 256;
 pub const MAX_DOCUMENT_BYTES: usize = 256 * 1024;
 const MAX_PDF_BYTES: usize = 8 * 1024 * 1024;
 const MAX_PDF_PAGES: usize = 100;
@@ -48,6 +49,34 @@ pub struct DocumentExcerpt {
     pub start_line: usize,
     pub end_line: usize,
     pub text: String,
+}
+
+#[derive(Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DocumentSearchHit {
+    pub document_id: String,
+    pub filename: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub page: Option<usize>,
+    pub start_line: usize,
+    pub end_line: usize,
+    pub snippet: String,
+}
+
+#[derive(Debug, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DocumentSearchResult {
+    pub hits: Vec<DocumentSearchHit>,
+    pub truncated: bool,
+}
+
+#[cfg(unix)]
+mod search;
+#[cfg(unix)]
+pub use search::search;
+#[cfg(not(unix))]
+pub fn search(_: &TrustedRoot, _: &str, _: &str) -> Result<DocumentSearchResult> {
+    Err(DesktopError("unsupportedPlatform"))
 }
 
 #[cfg(unix)]

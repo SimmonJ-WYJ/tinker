@@ -16,7 +16,16 @@ interface DocumentExcerpt {
   endLine: number
   text: string
 }
+export interface DocumentSearchHit extends NativeDocumentReference {
+  filename: string
+  snippet: string
+}
+export interface DocumentSearchResult {
+  hits: DocumentSearchHit[]
+  truncated: boolean
+}
 export interface NativeProjectDocuments {
+  search(workspaceId: string, query: string): Promise<DocumentSearchResult>
   list(workspaceId: string): Promise<DocumentSummary[]>
   pick(workspaceId: string): Promise<DocumentSummary | null>
   read(workspaceId: string, selection: NativeDocumentReference): Promise<DocumentExcerpt>
@@ -29,6 +38,10 @@ export function documentSelection({ documentId, page, startLine, endLine }: Nati
 
 export function createProjectDocuments(command: FormalTransport['command']): NativeProjectDocuments {
   return {
+    async search(workspaceId, query) {
+      const { value } = await command<{ value: DocumentSearchResult }>('searchProjectDocuments', { workspaceId, query })
+      return value
+    },
     async list(workspaceId) {
       const { value } = await command<{ value: DocumentSummary[] }>('listProjectDocuments', { workspaceId })
       return value

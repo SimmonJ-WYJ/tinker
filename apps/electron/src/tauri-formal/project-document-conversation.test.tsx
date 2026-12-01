@@ -27,6 +27,11 @@ for (const pdf of [false, true]) test(`sending a ${pdf ? 'PDF' : 'text'} citatio
     for (const channel of ['event', 'complete', 'error']) transport.subscribe('agent:stream:' + channel, () => {})
     const document = { filename: pdf ? 'owned.pdf' : 'owned.md', ...(pdf && { pageLineCounts: [0, 1] }), documentId: 'doc-one', lineCount: 1, byteLength: 5 }
     window.__TAURI_FORMAL__ = { hydrated() {}, projectDocuments: {
+      search: async (workspace, query) => {
+        expect(workspace).toBe('w')
+        expect(query).toBe('owned')
+        return { hits: [{ ...document, startLine: 1, endLine: 1, snippet: 'owned' }], truncated: false }
+      },
       list: async () => [document], pick: async () => null,
       read: async (_workspace, { page }) => ({ document, page, startLine: 1, endLine: 1, text: 'owned' }),
     } }
@@ -45,10 +50,20 @@ for (const pdf of [false, true]) test(`sending a ${pdf ? 'PDF' : 'text'} citatio
     store.set(agentSessionDraftsAtom, new Map([['s', 'First question']]))
     const view = render(<Provider store={store}><TooltipProvider><AgentView sessionId="s" /></TooltipProvider></Provider>)
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Project documents' })) })
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: document.filename })) })
-    if (pdf) await act(async () => { fireEvent.change(screen.getByRole('combobox', { name: 'Page' }), { target: { value: '2' } }) })
+    if (pdf) {
+      await act(async () => { fireEvent.click(screen.getByRole('button', { name: document.filename })) })
+      await act(async () => { fireEvent.change(screen.getByRole('combobox', { name: 'Page' }), { target: { value: '2' } }) })
+    } else {
+      const input = screen.getByRole('searchbox', { name: 'Search document text' })
+      fireEvent.change(input, { target: { value: 'owned' } })
+      await act(async () => { fireEvent.keyDown(input, { key: 'Enter' }) })
+      await act(async () => { fireEvent.click(screen.getByRole('button', { name: /owned.md · lines 1–1.*owned/ })) })
+      expect(requests).toEqual([])
+      expect(view.container.querySelector('[data-document-draft]')).toBeNull()
+    }
     fireEvent.click(screen.getByRole('button', { name: 'Attach these lines' }))
     expect(view.container.querySelector('[data-document-draft]')).toHaveTextContent(pdf ? 'owned.pdf · page 2 · lines 1–1' : 'owned.md · lines 1–1')
+    expect(requests).toEqual([])
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Send message' })) })
     expect(requests[0]?.nativeDocumentReference).toEqual({ documentId: 'doc-one', ...(pdf && { page: 2 }), startLine: 1, endLine: 1 })
     expect(!!view.container.querySelector('[data-document-draft]')).toBe(false)
