@@ -10,6 +10,7 @@ import type { ActiveRun, Bootstrap, LifecycleCapture, NativeBridge, NativeEvent,
 import { MUTATION_CHANNELS, STREAM_CHANNELS } from './protocol.ts'
 
 export interface FormalTransport extends PlatformTransport {
+  exportSessionTranscript?(sessionId: string): Promise<boolean>
   readonly bootstrap: Bootstrap
   readonly revision: number
   command<T>(command: string, args?: Record<string, unknown>): Promise<T>
@@ -109,7 +110,7 @@ export async function createFormalTransport(native: NativeBridge, translate: (co
     try {
       const pending = native.request<T>({ command: name, generation, ...args })
       // 系统对话框允许用户自行决定停留多久；超时重试会重复打开或写入。
-      const result = ['closeWindow', 'pickImageFile', 'pickProjectDocument', 'saveImageFile', 'importElectronSessions', 'bindProjectDirectory', 'exportProjectBackup', 'pickProjectBackup', 'restoreProjectBackup'].includes(name) ? await pending : await withDeadline(pending, name === 'restore' || name === 'resume' ? options.restoreTimeoutMs ?? 4500 : options.commandTimeoutMs ?? 130_000)
+      const result = ['closeWindow', 'pickImageFile', 'pickProjectDocument', 'saveImageFile', 'importElectronSessions', 'bindProjectDirectory', 'exportProjectBackup', 'exportSessionTranscript', 'pickProjectBackup', 'restoreProjectBackup'].includes(name) ? await pending : await withDeadline(pending, name === 'restore' || name === 'resume' ? options.restoreTimeoutMs ?? 4500 : options.commandTimeoutMs ?? 130_000)
       if (disposed || generation !== bootstrap.generation) throw { code: 'staleGeneration' }
       return result
     } catch (error) {
@@ -317,6 +318,11 @@ export async function createFormalTransport(native: NativeBridge, translate: (co
     invoke<T>(channel: string, ...args: unknown[]) { return invokeWithSignal<T>(undefined, channel, ...args) },
     invokeWithSignal,
     command,
+    exportSessionTranscript: bootstrap.nativeSessionTranscriptExport ? async sessionId => {
+      const { value } = await command<{ value: unknown }>('exportSessionTranscript', { sessionId })
+      if (typeof value !== 'boolean') throw new Error('invalidReply')
+      return value
+    } : undefined,
     persistCapture,
     readSync<T>(channel: string, ...args: unknown[]): T {
       let result: unknown

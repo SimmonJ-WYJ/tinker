@@ -112,7 +112,21 @@
     "expand": "Expand preview",
     "close": "Close preview"
   },
+  "transcript": {
+    "export": "Export as Markdown…",
+    "exporting": "Exporting…",
+    "saved": "Conversation exported",
+    "empty": "This conversation has no messages to export.",
+    "active": "Wait for the current response to finish, then export again.",
+    "tooLarge": "This conversation is too large to export.",
+    "missing": "This conversation is no longer available.",
+    "dialogBusy": "Close the open file dialog, then export again.",
+    "corrupt": "This imported conversation failed its integrity check and cannot be exported.",
+    "fileExists": "A file already exists there. Choose a different name.",
+    "failed": "Could not save the conversation. Check the destination and try again."
+  },
   "agentHeader": {
+    "more": "More",
     "editTitle": "Edit title",
     "openFilePanel": "Open file panel",
     "openSessionFolder": "Open session folder"

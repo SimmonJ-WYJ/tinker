@@ -132,12 +132,11 @@ pub(super) fn document_selection() -> Option<Option<PathBuf>> {
 }
 
 pub(super) static BACKUP_FILE: Mutex<Option<bool>> = Mutex::new(None);
-pub(super) fn backup_selection() -> Option<Option<PathBuf>> {
-    let selected = BACKUP_FILE.lock().ok()?.take()?;
+pub(super) static TRANSCRIPT_FILE: Mutex<Option<bool>> = Mutex::new(None);
+pub(super) fn save_selection(state: &Mutex<Option<bool>>, leaf: &str) -> Option<Option<PathBuf>> {
+    let selected = state.lock().ok()?.take()?;
     Some(if selected {
-        super::directory()
-            .ok()
-            .map(|dir| dir.join("qa-project.tinkerproject"))
+        super::directory().ok().map(|dir| dir.join(leaf))
     } else {
         None
     })

@@ -24,6 +24,15 @@ pub(crate) enum DocumentStep {
 }
 pub(crate) enum ImportStep {
     Backup(super::project_backup::Step),
+    ExportTranscript {
+        session_id: String,
+        epoch: u64,
+    },
+    SaveTranscript {
+        session_id: String,
+        epoch: u64,
+        staged: crate::formal_commands::image_disk::StagedExport,
+    },
     Document {
         workspace: String,
         step: DocumentStep,
@@ -51,6 +60,7 @@ pub(crate) enum ImportStep {
 }
 pub(crate) enum ImportReply {
     BackupBytes(Vec<u8>),
+    TranscriptBytes(Vec<u8>),
     DocumentSearch {
         root: crate::formal_platform::TrustedRoot,
         epoch: u64,
@@ -123,6 +133,29 @@ impl Actor {
             }
         }
         match step {
+            ImportStep::ExportTranscript { session_id, epoch } => {
+                if epoch != now {
+                    return Err(DesktopError("closing"));
+                }
+                Ok(ImportReply::TranscriptBytes(
+                    self.export_transcript(&session_id)?,
+                ))
+            }
+            ImportStep::SaveTranscript {
+                session_id,
+                epoch,
+                staged,
+            } => {
+                if epoch != now {
+                    return Err(DesktopError("closing"));
+                }
+                self.transcript_session(&session_id)?;
+                staged.commit().map_err(|error| match error.0 {
+                    "imageFileExists" => DesktopError("transcriptFileExists"),
+                    _ => DesktopError("transcriptFileUnavailable"),
+                })?;
+                Ok(ImportReply::Valid)
+            }
             ImportStep::Backup(step) => self.project_backup(now, step),
             ImportStep::Document { workspace, step } => {
                 self.platform.require_workspace(

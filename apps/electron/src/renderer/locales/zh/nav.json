@@ -112,7 +112,21 @@
     "expand": "放大预览",
     "close": "关闭预览"
   },
+  "transcript": {
+    "export": "导出为 Markdown…",
+    "exporting": "正在导出…",
+    "saved": "对话已导出",
+    "empty": "此对话暂无可导出的消息。",
+    "active": "请等当前回复结束后再导出。",
+    "tooLarge": "此对话过大，无法导出。",
+    "missing": "找不到此对话。",
+    "dialogBusy": "请关闭已打开的文件对话框，再次导出。",
+    "corrupt": "这份导入的对话未通过完整性检查，无法导出。",
+    "fileExists": "目标位置已有同名文件，请使用其他名称。",
+    "failed": "未能保存对话。请检查保存位置后重试。"
+  },
   "agentHeader": {
+    "more": "更多",
     "editTitle": "编辑标题",
     "openFilePanel": "打开文件面板",
     "openSessionFolder": "打开会话文件夹"

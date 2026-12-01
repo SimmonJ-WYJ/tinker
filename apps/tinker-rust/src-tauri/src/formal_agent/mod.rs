@@ -27,6 +27,8 @@ mod search_text;
 pub(crate) mod session_import;
 mod thumbnail_reads;
 mod tool_projection;
+#[cfg(all(target_os = "macos", feature = "formal-preview"))]
+mod transcript;
 use crate::{
     desktop_runtime::{
         protocol::{DesktopError, Result},

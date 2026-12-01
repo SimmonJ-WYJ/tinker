@@ -15,6 +15,8 @@ mod image_panel;
 mod project_panel;
 #[cfg(all(target_os = "macos", feature = "formal-preview"))]
 mod session_panel;
+#[cfg(all(target_os = "macos", feature = "formal-preview"))]
+mod transcript_panel;
 use crate::{formal_host::FormalHost, formal_platform::HostEnvironment};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -261,6 +263,10 @@ pub async fn formal_request<R: Runtime>(
         )
     ) {
         return backup_panel::run(window, state.inner().clone(), request).await;
+    }
+    #[cfg(all(target_os = "macos", feature = "formal-preview"))]
+    if request["command"] == "exportSessionTranscript" {
+        return transcript_panel::run(window, state.inner().clone(), request).await;
     }
     #[cfg(all(target_os = "macos", feature = "formal-preview"))]
     if request["command"] == "bindProjectDirectory" {
