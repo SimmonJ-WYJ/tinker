@@ -180,6 +180,15 @@
     "unavailable": "暂时无法读取任务状态。"
   },
   "documents": {
+    "searchText": "搜索资料正文",
+    "search": "搜索",
+    "searching": "正在搜索资料…",
+    "searchTruncated": "已显示前 {{count}} 个匹配行。请缩小搜索范围以查看其他结果。",
+    "searchCount_one": "找到 {{count}} 个匹配行",
+    "searchCount_other": "找到 {{count}} 个匹配行",
+    "noMatches": "本项目没有匹配的行。",
+    "searchBusy": "有其他搜索正在进行，请稍后重试。",
+    "searchQueryError": "请缩短搜索词（上限为 256 个 UTF-8 字节）。",
     "title": "项目资料",
     "source": "{{name}} · 第 {{start}}–{{end}} 行",
     "empty": "尚未导入资料。请选择文本、Markdown 或含文字层的 PDF 文件。",

@@ -13,6 +13,8 @@ use std::{
 
 pub(crate) enum DocumentStep {
     Begin,
+    BeginSearch(String),
+    CheckSearch(u64),
     Commit {
         epoch: u64,
         prepared: crate::formal_documents::PreparedDocument,
@@ -49,8 +51,16 @@ pub(crate) enum ImportStep {
 }
 pub(crate) enum ImportReply {
     BackupBytes(Vec<u8>),
+    DocumentSearch {
+        root: crate::formal_platform::TrustedRoot,
+        epoch: u64,
+        query: String,
+    },
     Document(serde_json::Value),
-    Permit { destination: PathBuf, epoch: u64 },
+    Permit {
+        destination: PathBuf,
+        epoch: u64,
+    },
     Valid,
     Committed(bool),
     Projects(crate::formal_platform::project_catalog::ImportedProjects),
@@ -120,6 +130,19 @@ impl Actor {
                 )?;
                 use crate::formal_documents;
                 let value = match step {
+                    DocumentStep::BeginSearch(query) => {
+                        return Ok(ImportReply::DocumentSearch {
+                            root: self.root.clone(),
+                            epoch: now,
+                            query,
+                        });
+                    }
+                    DocumentStep::CheckSearch(epoch) => {
+                        if epoch != now {
+                            return Err(DesktopError("closing"));
+                        }
+                        return Ok(ImportReply::Valid);
+                    }
                     DocumentStep::Begin => {
                         return Ok(ImportReply::Permit {
                             destination: self.root.path().to_owned(),

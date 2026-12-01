@@ -39,6 +39,11 @@ enum Request {
         generation: String,
         workspace_id: String,
     },
+    SearchProjectDocuments {
+        generation: String,
+        workspace_id: String,
+        query: String,
+    },
     ReadProjectDocument {
         generation: String,
         workspace_id: String,
@@ -56,6 +61,16 @@ fn parse(request: Value) -> HostResult<(String, String, DocumentStep)> {
                 generation,
                 workspace_id,
             } => (generation, workspace_id, DocumentStep::List),
+            Request::SearchProjectDocuments {
+                generation,
+                workspace_id,
+                query,
+            } => {
+                if query.len() > crate::formal_documents::MAX_SEARCH_QUERY_BYTES {
+                    return Err(DesktopError("invalidParams"));
+                }
+                (generation, workspace_id, DocumentStep::BeginSearch(query))
+            }
             Request::ReadProjectDocument {
                 generation,
                 workspace_id,
@@ -137,6 +152,19 @@ pub(super) async fn run<R: Runtime>(
             )
         };
         let mut reply = call(step)?;
+        if let ImportReply::DocumentSearch { root, epoch, query } = reply {
+            // 磁盘遍历在阻塞线程运行，避免延迟会话取消；一个窗口只同时搜索一次。
+            let _slot = state
+                .document_search
+                .try_lock()
+                .map_err(|_| DesktopError("hostBusy"))?;
+            let result = crate::formal_documents::search(&root, &workspace, &query)?;
+            super::guard(&window)?;
+            if !matches!(call(DocumentStep::CheckSearch(epoch))?, ImportReply::Valid) {
+                return Err(DesktopError("invalidReply").into());
+            }
+            return Ok(json!({"value":result}));
+        }
         if let ImportReply::Permit { epoch, destination } = reply {
             let Some(picked) = choose(&window, destination)? else {
                 return Ok(json!({"value":null}));

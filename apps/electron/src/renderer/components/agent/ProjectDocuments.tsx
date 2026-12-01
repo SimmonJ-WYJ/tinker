@@ -5,7 +5,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from 
 import { useT } from '@/hooks/useT'
 import type { TFunction } from 'i18next'
 import type { NativeDocumentSource } from '@asci/shared'
-import { documentSelection, type DocumentSummary, type NativeProjectDocuments } from '../../../tauri-formal/project-documents'
+import { documentSelection, type DocumentSearchHit, type DocumentSearchResult, type DocumentSummary, type NativeProjectDocuments } from '../../../tauri-formal/project-documents'
 
 interface Props {
   workspaceId: string
@@ -20,9 +20,11 @@ export function documentSourceLabel(t: TFunction<'nav'>, source: NativeDocumentS
   })
 }
 
-function errorKey(error: unknown) {
+function errorKey(error: unknown, searching = false) {
   const code = error && typeof error === 'object' && 'code' in error ? error.code : null
   switch (code) {
+    case 'hostBusy': return searching ? 'documents.searchBusy' : 'documents.error'
+    case 'invalidParams': return searching ? 'documents.searchQueryError' : 'documents.error'
     case 'unsupportedDocumentFormat': return 'documents.unsupported'
     case 'documentTooLarge': return 'documents.tooLarge'
     case 'pdfEncrypted': return 'documents.pdfEncrypted'
@@ -52,20 +54,37 @@ function DocumentPanel({ workspaceId, onCite, source, api, close }: Props & {
   const [page, setPage] = React.useState<number>()
   const [start, setStart] = React.useState('')
   const [end, setEnd] = React.useState('')
-  const [busy, setBusy] = React.useState(true)
+  const [query, setQuery] = React.useState('')
+  const [matches, setMatches] = React.useState<DocumentSearchResult | null>(null)
+  const [pending, setPending] = React.useState<'read' | 'search' | null>('read')
+  const busy = pending !== null
   const [error, setError] = React.useState<ReturnType<typeof errorKey> | null>(null)
+  const location = React.useRef<HTMLSpanElement>(null)
+  const focusHit = React.useRef(false)
+  React.useEffect(() => {
+    if (focusHit.current && excerpt) {
+      focusHit.current = false
+      location.current?.focus()
+    }
+  }, [excerpt])
   const token = React.useRef(0)
-  const operation = React.useCallback(async function run<T>(work: () => Promise<T>, apply: (result: T) => void) {
+  // 改词使结果失效，但原生命令完成前仍占用唯一搜索席位。
+  const activeSearch = React.useRef<'current' | 'stale' | null>(null)
+  const operation = React.useCallback(async function run<T>(work: () => Promise<T>, apply: (result: T) => void, kind: 'read' | 'search' = 'read') {
+    if (activeSearch.current !== null) return
+    if (kind === 'search') activeSearch.current = 'current'
     const id = ++token.current
-    setBusy(true)
+    const acceptsResult = () => id === token.current && activeSearch.current !== 'stale'
+    setPending(kind)
     setError(null)
     try {
       const result = await work()
-      if (id === token.current) apply(result)
+      if (acceptsResult()) apply(result)
     } catch (reason) {
-      if (id === token.current) setError(errorKey(reason))
+      if (acceptsResult()) setError(errorKey(reason, kind === 'search'))
     } finally {
-      if (id === token.current) setBusy(false)
+      if (kind === 'search') activeSearch.current = null
+      if (id === token.current) setPending(null)
     }
   }, [])
 
@@ -74,19 +93,23 @@ function DocumentPanel({ workspaceId, onCite, source, api, close }: Props & {
     : operation(() => api.list(workspaceId), setDocuments), [api, workspaceId, operation, source])
   React.useEffect(() => { void load(); return () => { ++token.current } }, [load])
 
-  const preview = (item: DocumentSummary, pageNumber: number | undefined, first: number, last: number, initial = false) => {
+  const preview = (documentId: string, pageNumber: number | undefined, first: number, last: number, mode: 'range' | 'initial' | 'hit' = 'range') => {
+    focusHit.current = mode === 'hit'
     setExcerpt(null)
     return operation(async () => {
       const id = token.current
-      const read = (endLine: number) => api.read(workspaceId, { documentId: item.documentId, ...(pageNumber !== undefined && { page: pageNumber }), startLine: first, endLine })
+      const read = (endLine: number) => api.read(workspaceId, { documentId, ...(pageNumber !== undefined && { page: pageNumber }), startLine: first, endLine })
       try {
         return await read(last)
       } catch (reason) {
         // 初始页可能超出摘录字节上限。单行在导入时已受限，显式选区则保留原范围并提示。
-        if (!initial || last === first || id !== token.current || errorKey(reason) !== 'documents.rangeError') throw reason
+        if (mode !== 'initial' || last === first || id !== token.current || errorKey(reason) !== 'documents.rangeError') throw reason
         return read(first)
       }
     }, result => {
+      setSelected(result.document)
+      setPage(result.page)
+      setStart(String(result.startLine))
       setEnd(String(result.endLine))
       setExcerpt(result)
     })
@@ -99,11 +122,33 @@ function DocumentPanel({ workspaceId, onCite, source, api, close }: Props & {
     setStart(lines ? '1' : '')
     setEnd(lines ? String(last) : '')
     setExcerpt(null)
-    if (lines) void preview(item, pageNumber, 1, last, true)
+    if (lines) void preview(item.documentId, pageNumber, 1, last, 'initial')
     else setError(null)
+  }
+  const changeQuery = (value: string) => {
+    if (activeSearch.current !== null) activeSearch.current = 'stale'
+    setError(null)
+    setQuery(value)
+    setMatches(null)
+    setSelected(null)
+    setExcerpt(null)
+  }
+  const term = query.trim()
+  const search = () => {
+    if (!term || busy) return
+    setSelected(null)
+    setExcerpt(null)
+    setMatches(null)
+    void operation(() => api.search(workspaceId, term), setMatches, 'search')
+  }
+  const openHit = (hit: DocumentSearchHit) => {
+    setSelected(null)
+    void preview(hit.documentId, hit.page, hit.startLine, hit.endLine, 'hit')
   }
   const importFile = () => operation(() => api.pick(workspaceId), item => {
     if (!item) return
+    setQuery('')
+    setMatches(null)
     setDocuments(rows => [...(rows ?? []).filter(row => row.documentId !== item.documentId), item])
     select(item)
   })
@@ -122,7 +167,38 @@ function DocumentPanel({ workspaceId, onCite, source, api, close }: Props & {
     <DialogHeader><DialogTitle>{source ? source.filename : t('documents.title')}</DialogTitle></DialogHeader>
     {!source && <>
       <div><Button type="button" size="sm" variant="outline" data-document-import disabled={busy || !documents} onClick={() => void importFile()}>{t('documents.import')}</Button></div>
-      {documents && <div data-document-list-ready className="max-h-32 overflow-y-auto">
+      {documents && <div role="search" aria-label={t('documents.searchText')} className="flex items-center gap-2">
+        <input type="search" aria-label={t('documents.searchText')} placeholder={t('documents.searchText')}
+          data-document-search-query value={query} disabled={pending === 'read'}
+          className="min-w-0 flex-1 rounded border bg-background px-2 py-1 text-sm"
+          onChange={event => changeQuery(event.target.value)}
+          onKeyDown={event => {
+            if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
+              event.preventDefault()
+              event.stopPropagation()
+              search()
+            }
+          }} />
+        <Button type="button" size="sm" variant="outline" data-document-search-submit disabled={!term || busy}
+          onClick={search}>{t('documents.search')}</Button>
+      </div>}
+      {matches && <div data-document-search-ready className="space-y-1">
+        <p role="status" data-document-search-status className="text-sm text-muted-foreground">
+          {matches.truncated ? t('documents.searchTruncated', { count: matches.hits.length })
+            : matches.hits.length ? t('documents.searchCount', { count: matches.hits.length }) : t('documents.noMatches')}
+        </p>
+        {matches.hits.length > 0 && <ul className="max-h-36 overflow-y-auto">
+          {matches.hits.map(hit => <li key={JSON.stringify(documentSelection(hit))}>
+            <button type="button" disabled={busy} data-document-search-hit={hit.documentId} data-page={hit.page}
+              data-start-line={hit.startLine} data-end-line={hit.endLine} onClick={() => openHit(hit)}
+              className="w-full rounded px-2 py-1 text-left text-sm hover:bg-muted focus-visible:outline-ring">
+              <span className="block font-medium">{documentSourceLabel(t, hit)}</span>
+              <span className="block break-words text-muted-foreground">{hit.snippet}</span>
+            </button>
+          </li>)}
+        </ul>}
+      </div>}
+      {documents && !term && <div data-document-list-ready className="max-h-32 overflow-y-auto">
         {documents.length === 0 && <p className="text-sm text-muted-foreground">{t('documents.empty')}</p>}
         {documents.map(item => <Button type="button" variant={selected?.documentId === item.documentId ? 'secondary' : 'ghost'} size="sm" key={item.documentId}
           data-document-id={item.documentId} disabled={busy} onClick={() => select(item)}>{item.filename}</Button>)}
@@ -146,12 +222,12 @@ function DocumentPanel({ workspaceId, onCite, source, api, close }: Props & {
             className="ml-1 w-16 rounded border bg-background px-1" onChange={event => field.update(event.target.value)} />
         </label>)}
       <Button type="button" size="sm" variant="outline" data-document-preview disabled={busy || !valid}
-        onClick={() => void preview(selected, page, first, last)}>{t('documents.preview')}</Button>
+        onClick={() => void preview(selected.documentId, page, first, last)}>{t('documents.preview')}</Button>
       <span className="text-muted-foreground">{t('documents.lineCount', { count: lineCount })}</span>
       {!valid && <p role="status">{t('documents.rangeError')}</p>}
     </div>}
     {excerpt && visibleSource && (source || current) && <>
-      <span data-document-location className="text-sm text-muted-foreground">{documentSourceLabel(t, visibleSource)}</span>
+      <span ref={location} tabIndex={-1} data-document-location className="text-sm text-muted-foreground">{documentSourceLabel(t, visibleSource)}</span>
       <div data-document-text className="max-h-56 overflow-auto rounded-md bg-muted p-3 font-mono text-sm">
         {excerpt.text.split('\n').map((line, index) => {
           const number = excerpt.startLine + index
@@ -162,7 +238,7 @@ function DocumentPanel({ workspaceId, onCite, source, api, close }: Props & {
         })}
       </div>
     </>}
-    {busy && <p role="status" className="text-sm text-muted-foreground">{t('documents.loading')}</p>}
+    {busy && <p role="status" className="text-sm text-muted-foreground">{t(pending === 'search' ? 'documents.searching' : 'documents.loading')}</p>}
     {error && <div role="alert" data-document-error className="text-sm text-destructive">{t(error)}
       {(source || !documents) && <Button type="button" size="sm" variant="ghost" onClick={() => void load()}>{t('documents.retry')}</Button>}
     </div>}

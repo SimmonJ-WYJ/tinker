@@ -180,6 +180,15 @@
     "unavailable": "Task status is unavailable."
   },
   "documents": {
+    "searchText": "Search document text",
+    "search": "Search",
+    "searching": "Searching documents…",
+    "searchTruncated": "Showing the first {{count}} matches. Refine your search to see others.",
+    "searchCount_one": "{{count}} matching line",
+    "searchCount_other": "{{count}} matching lines",
+    "noMatches": "No matching lines in this project.",
+    "searchBusy": "Another search is in progress. Try again shortly.",
+    "searchQueryError": "Use a shorter search term (up to 256 UTF-8 bytes).",
     "title": "Project documents",
     "source": "{{name}} · lines {{start}}–{{end}}",
     "empty": "No documents imported. Choose a text file, Markdown file, or PDF with selectable text.",
