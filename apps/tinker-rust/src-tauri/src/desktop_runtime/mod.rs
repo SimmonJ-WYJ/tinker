@@ -1,4 +1,5 @@
 //! 正式会话服务；stdio与Tauri共同调用，秘密仅由可信宿主注入。
+mod auto_archive;
 pub mod availability;
 mod document_send;
 mod execution;
@@ -588,3 +589,6 @@ mod import_queue_tests;
 
 #[cfg(test)]
 mod import_workspace_tests;
+
+#[cfg(test)]
+mod auto_archive_tests;

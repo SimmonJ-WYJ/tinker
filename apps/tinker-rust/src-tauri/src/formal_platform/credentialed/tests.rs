@@ -526,3 +526,32 @@ fn project_commit_cannot_be_overwritten_by_prepared_channel_and_effort_is_per_wo
     assert_eq!(read(&p, &second.slug), before);
     assert_eq!(p.bootstrap().unwrap().workspaces.len(), 3);
 }
+
+#[test]
+fn archive_policy_in_credentialed_settings_survives_reopen() {
+    let f = Fixture::new();
+    let p = f.open();
+    assert_eq!(p.bootstrap().unwrap().settings.archive_after_days, 0);
+    drop(p);
+    let file = f.path.join("formal-platform-v1/snapshot.json");
+    let mut legacy: Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+    legacy["settings"]["archiveAfterDays"] = json!(7);
+    std::fs::write(&file, serde_json::to_vec(&legacy).unwrap()).unwrap();
+    let p = f.open();
+    assert_eq!(p.bootstrap().unwrap().settings.archive_after_days, 0);
+    let request = PlatformRequest {
+        version: 1,
+        channel: "settings:update".into(),
+        args: vec![json!({"archiveAfterDays":14})],
+        mutation: Some(protocol::Mutation {
+            mutation_id: "explicit".into(),
+            expected_revision: 0,
+        }),
+    };
+    let reply = p
+        .commit(p.prepare(request, "doc-one").unwrap(), |_| Ok(()))
+        .unwrap();
+    assert_eq!(reply.value["archiveAfterDays"], 14);
+    drop(p);
+    assert_eq!(f.open().archive_after_days().unwrap(), 14);
+}

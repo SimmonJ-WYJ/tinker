@@ -3,6 +3,7 @@ import type { AgentSessionMeta } from '@asci/shared'
 import { activeViewAtom } from '@/atoms/active-view'
 import { activeTabAtom } from '@/atoms/tab-atoms'
 import { agentSessionsAtom, agentWorkspacesAtom, currentAgentSessionIdAtom, currentAgentWorkspaceIdAtom } from '@/atoms/agent-atoms'
+import { reconcileRows } from '@/lib/reconcile-rows'
 import { useT } from '@/hooks/useT'
 import { Button } from '@/components/ui/button'
 import { importWarningCodes, type SessionImportReport } from '../../../tauri-formal/session-import'
@@ -28,21 +29,6 @@ function publicError(error: unknown): ImportErrorCode {
   const code = error && typeof error === 'object' && 'code' in error ? error.code : undefined
   if (code === 'imageDialogBusy') return 'dialogBusy'
   return errorCodes.find(known => known === code) ?? 'failed'
-}
-
-/** 快照读取期间被删除或更改的行优先；其余行接受宿主最新项目归属。 */
-function reconcile<T extends { id: string }>(
-  before: T[], current: T[], incoming: T[],
-  keepLocalChange?: (current: T, before?: T, incoming?: T) => T,
-): T[] {
-  if (current === before) return incoming
-  const original = new Map(before.map(row => [row.id, row]))
-  const latest = new Map(incoming.map(row => [row.id, row]))
-  const existing = new Set(current.map(row => row.id))
-  const preserved = current.map(row => row === original.get(row.id)
-    ? latest.get(row.id) ?? row
-    : keepLocalChange?.(row, original.get(row.id), latest.get(row.id)) ?? row)
-  return [...preserved, ...incoming.filter(row => !existing.has(row.id) && !original.has(row.id))]
 }
 
 function keepLocalSession(current: AgentSessionMeta, before?: AgentSessionMeta, incoming?: AgentSessionMeta): AgentSessionMeta {
@@ -88,8 +74,8 @@ export function SessionImport(): React.ReactElement | null {
         await window.electronAPI.updateSettings({ agentWorkspaceId: newOwner })
         if (stayedOnSession()) store.set(currentAgentWorkspaceIdAtom, newOwner)
       }
-      if (projects) store.set(agentWorkspacesAtom, current => reconcile(previousProjects, current, projects))
-      store.set(agentSessionsAtom, current => reconcile(before, current, sessions, projectImport ? keepLocalSession : undefined))
+      if (projects) store.set(agentWorkspacesAtom, current => reconcileRows(previousProjects, current, projects))
+      store.set(agentSessionsAtom, current => reconcileRows(before, current, sessions, projectImport ? keepLocalSession : undefined))
       store.set(importStateAtom, { busy: false, report })
     } catch {
       store.set(importStateAtom, { busy: false, report, error: 'refresh' })

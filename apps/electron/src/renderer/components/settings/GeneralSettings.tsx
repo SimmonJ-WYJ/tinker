@@ -6,7 +6,9 @@
  */
 
 import * as React from 'react'
-import { useAtom } from 'jotai'
+import { atom, useAtom, useAtomValue, useStore } from 'jotai'
+import { agentSessionsAtom } from '@/atoms/agent-atoms'
+import { reconcileRows } from '@/lib/reconcile-rows'
 import { Check, ChevronDown } from 'lucide-react'
 import {
   SettingsSection,
@@ -45,6 +47,14 @@ import { ProjectBackups } from './ProjectBackups'
 import { SessionImport } from './SessionImport'
 import { useT } from '@/hooks/useT'
 
+// 设置面板可在保存期间关闭再打开，同一窗口的选项与写入锁一起保留。
+interface ArchivePreference {
+  days: number | null
+  saving: boolean
+  error?: 'saveFailed' | 'refreshFailed'
+}
+const archivePreferenceAtom = atom<ArchivePreference>({ days: null, saving: false })
+
 export function GeneralSettings(): React.ReactElement {
   const [notificationsEnabled, setNotificationsEnabled] = useAtom(notificationsEnabledAtom)
   const [notificationSoundEnabled, setNotificationSoundEnabled] = useAtom(notificationSoundEnabledAtom)
@@ -53,15 +63,22 @@ export function GeneralSettings(): React.ReactElement {
   const [theme] = useAtom(themeAtom)
   const { t: tCommon } = useT('common')
   const { t: tSettings } = useT('settings')
-  const [archiveAfterDays, setArchiveAfterDays] = React.useState<number>(0)
+  const store = useStore()
+  const archivePreference = useAtomValue(archivePreferenceAtom)
   const soundControlsEnabled = notificationsEnabled && notificationSoundEnabled
 
   // 加载归档天数设置 —— 默认 0（Disabled），仅在用户主动选择天数时启用
   React.useEffect(() => {
-    window.electronAPI.getSettings().then((settings) => {
-      setArchiveAfterDays(settings.archiveAfterDays ?? 0)
+    const before = store.get(archivePreferenceAtom)
+    if (before.saving) return
+    let active = true
+    window.electronAPI.getSettings().then(settings => {
+      if (active && store.get(archivePreferenceAtom) === before) {
+        store.set(archivePreferenceAtom, { days: settings.archiveAfterDays ?? 0, saving: false })
+      }
     }).catch(console.error)
-  }, [])
+    return () => { active = false }
+  }, [store])
 
   /** 切换界面语言 */
   const handleLanguageChange = async (value: string): Promise<void> => {
@@ -78,11 +95,26 @@ export function GeneralSettings(): React.ReactElement {
   /** 更新归档天数 */
   const handleArchiveDaysChange = async (value: string): Promise<void> => {
     const days = parseInt(value, 10)
-    setArchiveAfterDays(days)
+    const previous = store.get(archivePreferenceAtom)
+    if (previous.saving || previous.days === null || previous.days === days) return
+    store.set(archivePreferenceAtom, { days, saving: true })
+    let confirmed = previous.days
+    let errorKey: ArchivePreference['error']
+    let savedSetting = false
     try {
-      await window.electronAPI.updateSettings({ archiveAfterDays: days })
+      const saved = await window.electronAPI.updateSettings({ archiveAfterDays: days })
+      confirmed = saved.archiveAfterDays ?? 0
+      savedSetting = true
+      if (window.__TAURI_FORMAL__) {
+        const before = store.get(agentSessionsAtom)
+        const sessions = await window.electronAPI.listAgentSessions()
+        store.set(agentSessionsAtom, current => reconcileRows(before, current, sessions))
+      }
     } catch (error) {
-      console.error('[通用设置] 更新归档天数失败:', error)
+      if (window.__TAURI_FORMAL__) errorKey = savedSetting ? 'refreshFailed' : 'saveFailed'
+      console.error('[通用设置] 更新归档设置或会话列表失败:', error)
+    } finally {
+      store.set(archivePreferenceAtom, { days: confirmed, saving: false, error: errorKey })
     }
   }
 
@@ -186,7 +218,11 @@ export function GeneralSettings(): React.ReactElement {
             description={tSettings('general.archive.description')}
           >
             <SettingsControlRail>
-              <Select value={String(archiveAfterDays)} onValueChange={handleArchiveDaysChange}>
+              <Select
+                value={String(archivePreference.days ?? 0)}
+                disabled={archivePreference.days === null || archivePreference.saving}
+                onValueChange={handleArchiveDaysChange}
+              >
                 <SelectTrigger className="h-8 w-[128px] text-sm">
                   <SelectValue />
                 </SelectTrigger>
@@ -200,6 +236,11 @@ export function GeneralSettings(): React.ReactElement {
               </Select>
             </SettingsControlRail>
           </SettingsRow>
+          {archivePreference.error && (
+            <p role="alert" className="px-4 pb-3 text-sm text-destructive">
+              {tSettings(`general.archive.${archivePreference.error}`)}
+            </p>
+          )}
         </SettingsCard>
       </SettingsSection>
       {window.__TAURI_FORMAL__?.importSessions && <SessionImport />}

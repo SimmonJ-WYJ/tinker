@@ -36,6 +36,8 @@
       "label": "Auto archive",
       "description": "Conversations not updated after the specified days will be moved to Archived. Pinned conversations are not auto-archived.",
       "disabled": "Disabled",
+      "saveFailed": "Could not confirm the archive setting. Reopen General settings to check the saved value.",
+      "refreshFailed": "Setting saved. The conversation list could not be refreshed.",
       "days": "{{count}} days"
     }
   }

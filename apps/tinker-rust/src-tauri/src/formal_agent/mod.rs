@@ -1,5 +1,6 @@
 //! 常驻适配actor只调同一个Arc<DesktopRuntime>；不持有第二套执行或journal。
 mod actor;
+mod auto_archive;
 mod channel_discovery;
 mod channels;
 mod credentialed;

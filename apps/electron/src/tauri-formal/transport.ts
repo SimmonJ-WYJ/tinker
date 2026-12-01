@@ -1,4 +1,6 @@
 /** 单 native listener、串行平台写入、按会话恢复屏障；不包含 Node 或 Electron。 */
+import { getDefaultStore } from 'jotai'
+import { agentSessionDraftsAtom } from '../renderer/atoms/agent-atoms.ts'
 import { isNativeChannelError } from '@asci/shared'
 import { createCredentialTransport, isUncertainMutationFailure } from './credentials.ts'
 import { createQueueFrames } from './queue-frames.ts'
@@ -8,6 +10,9 @@ import { withDeadline } from './deadline.ts'
 import type { PlatformTransport } from '../preload/transport.ts'
 import type { ActiveRun, Bootstrap, LifecycleCapture, NativeBridge, NativeEvent, PlatformSnapshot, RestoreBundle } from './protocol.ts'
 import { MUTATION_CHANNELS, STREAM_CHANNELS } from './protocol.ts'
+
+// 对应原生平台的每次会话列表草稿保护上限。
+const MAX_PROTECTED_DRAFTS = 128
 
 export interface FormalTransport extends PlatformTransport {
   exportSessionTranscript?(sessionId: string): Promise<boolean>
@@ -242,6 +247,15 @@ export async function createFormalTransport(native: NativeBridge, translate: (co
         if (['agentChannelId', 'agentModelId'].some(key => Object.hasOwn(patch, key) && patch[key] === undefined)) {
           args = [{ ...patch, agentChannelId: '', agentModelId: '' }, ...args.slice(1)]
         }
+      }
+      if (bootstrap.nativeSessionAutoArchive && channel === 'agent:list-sessions' && args.length === 0) {
+        // 读取调用当下的未保存草稿，仅传会话 ID。超出宿主预算时整个列表仍可只读。
+        const protectedIds: string[] = []
+        for (const [id, text] of getDefaultStore().get(agentSessionDraftsAtom)) {
+          if (text.length) protectedIds.push(id)
+          if (protectedIds.length > MAX_PROTECTED_DRAFTS) break
+        }
+        if (protectedIds.length) args = [protectedIds.length > MAX_PROTECTED_DRAFTS ? null : protectedIds]
       }
       if (credentials?.handles(channel)) {
         const reply = await credentials.invoke(channel, args)
