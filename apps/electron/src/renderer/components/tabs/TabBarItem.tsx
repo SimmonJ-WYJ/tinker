@@ -8,8 +8,10 @@
 
 import * as React from 'react'
 import { createPortal } from 'react-dom'
+import { toast } from 'sonner'
+import { isReviewSessionId } from '@/atoms/session-reviews-atoms'
 import { useAtomValue, useSetAtom } from 'jotai'
-import { FolderOpen, MoreHorizontal, Pencil, MessageSquare } from 'lucide-react'
+import { FileDown, FolderOpen, MoreHorizontal, Pencil, MessageSquare } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import type { TabType, TabMinimapItem } from '@/atoms/tab-atoms'
@@ -32,8 +34,19 @@ import {
   currentConversationStripClassNames,
 } from './tab-strip-primitives.ts'
 
+const transcriptErrors = {
+  transcriptEmpty: 'transcript.empty',
+  transcriptActive: 'transcript.active',
+  historyLimit: 'transcript.tooLarge',
+  sessionNotFound: 'transcript.missing',
+  transcriptFileExists: 'transcript.fileExists',
+  imageDialogBusy: 'transcript.dialogBusy',
+  corruptImport: 'transcript.corrupt',
+} as const
+
 export interface TabBarItemProps {
   id: string
+  sessionId: string
   type: TabType
   title: string
   isActive: boolean
@@ -58,6 +71,7 @@ export interface TabBarItemProps {
 
 export function TabBarItem({
   id,
+  sessionId,
   title,
   isActive,
   isStreaming,
@@ -77,6 +91,26 @@ export function TabBarItem({
   const sessionPathMap = useAtomValue(agentSessionPathMapAtom)
   const setAgentSessions = useSetAtom(agentSessionsAtom)
   const sessionPath = sessionPathMap.get(id) ?? null
+  const exportTranscript = window.__TAURI_FORMAL__?.exportSessionTranscript
+  const [exporting, setExporting] = React.useState(false)
+  const exportPending = React.useRef(false)
+
+  async function handleExport(): Promise<void> {
+    if (!exportTranscript || exportPending.current) return
+    exportPending.current = true
+    setExporting(true)
+    try {
+      if (await exportTranscript(sessionId)) toast.success(t('transcript.saved'))
+    } catch (error) {
+      const code = error && typeof error === 'object' && 'code' in error ? error.code : undefined
+      const key = typeof code === 'string' && Object.hasOwn(transcriptErrors, code)
+        ? transcriptErrors[code as keyof typeof transcriptErrors] : 'transcript.failed'
+      toast.error(t(key))
+    } finally {
+      exportPending.current = false
+      setExporting(false)
+    }
+  }
 
   const handleMouseDown = (e: React.MouseEvent): void => {
     if (e.button === 1) {
@@ -162,8 +196,8 @@ export function TabBarItem({
               type="button"
               variant="ghost"
               size="icon"
-              aria-label="More"
-              title="More"
+              aria-label={t('agentHeader.more')}
+              title={t('agentHeader.more')}
               className="h-7 w-7 rounded-md text-muted-foreground hover:bg-muted/50 hover:text-foreground"
             >
               <MoreHorizontal className="!size-4" />
@@ -189,6 +223,17 @@ export function TabBarItem({
               <FolderOpen className={currentConversationMenuIconClassNames()} />
               {t('agentHeader.openSessionFolder')}
             </DropdownMenuItem>
+            {exportTranscript && !isReviewSessionId(sessionId) && (
+              <DropdownMenuItem
+                data-session-export
+                className={currentConversationMenuItemClassNames()}
+                disabled={exporting}
+                onSelect={() => { void handleExport() }}
+              >
+                <FileDown className={currentConversationMenuIconClassNames()} />
+                {t(exporting ? 'transcript.exporting' : 'transcript.export')}
+              </DropdownMenuItem>
+            )}
           </DropdownMenuContent>
         </DropdownMenu>
       </div>

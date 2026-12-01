@@ -2,6 +2,23 @@ use super::*;
 use serde_json::json;
 
 #[test]
+fn search_accepts_only_a_bounded_query_in_a_named_workspace() {
+    let valid = json!({"command":"searchProjectDocuments","generation":"g","workspaceId":"project-a","query":"第三页"});
+    assert!(parse(valid.clone()).is_ok());
+    for (field, value) in [
+        ("query", json!("a".repeat(257))),
+        ("query", json!(42)),
+        ("workspaceId", json!("../escape")),
+        ("path", json!("/unselected/file")),
+        ("generation", json!("")),
+    ] {
+        let mut request = valid.clone();
+        request[field] = value;
+        assert!(parse(request).is_err(), "{field}");
+    }
+}
+
+#[test]
 fn only_the_host_can_supply_selected_file_contents_or_paths() {
     let pick = json!({"command":"pickProjectDocument","generation":"document-1","workspaceId":"project-a"});
     assert!(parse(pick.clone()).is_ok());
@@ -110,11 +127,28 @@ fn project_and_document_generation_are_checked_at_commit_and_each_read() {
         prepared: prepare_selected("note.txt", b"selected\nunselected").unwrap(),
     };
     assert!(step(&generation, "absent", DocumentStep::List).is_err());
+    let search = || DocumentStep::BeginSearch("selected".into());
+    assert!(step(&generation, "absent", search()).is_err());
     let e = epoch(&generation, a);
     let summary = match step(&generation, a, commit(e)).unwrap() {
         ImportReply::Document(doc) => doc,
         _ => panic!("预期文档摘要"),
     };
+    let ImportReply::DocumentSearch {
+        root: grant,
+        epoch: granted,
+        query,
+    } = step(&generation, a, search()).unwrap()
+    else {
+        panic!("预期宿主签发的只读搜索范围");
+    };
+    assert_eq!(granted, e);
+    let result = crate::formal_documents::search(&grant, a, &query).unwrap();
+    assert_eq!(result.hits.len(), 2);
+    assert!(matches!(
+        step(&generation, a, DocumentStep::CheckSearch(granted)).unwrap(),
+        ImportReply::Valid
+    ));
     let read = || {
         DocumentStep::Read(DocumentSelection {
             document_id: summary["documentId"].as_str().unwrap().into(),
@@ -149,6 +183,13 @@ fn project_and_document_generation_are_checked_at_commit_and_each_read() {
     );
     let close = call(json!({"command":"beginClose","generation":generation}));
     call(json!({"command":"abortClose","generation":generation,"closeToken":close["closeToken"]}));
+    assert_eq!(
+        step(&generation, a, DocumentStep::CheckSearch(granted))
+            .err()
+            .unwrap()
+            .0,
+        "closing"
+    );
     allow_parse.send(()).unwrap();
     let prepared = worker.join().unwrap();
     assert_eq!(

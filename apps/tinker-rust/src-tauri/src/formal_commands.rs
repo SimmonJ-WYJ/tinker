@@ -15,6 +15,8 @@ mod image_panel;
 mod project_panel;
 #[cfg(all(target_os = "macos", feature = "formal-preview"))]
 mod session_panel;
+#[cfg(all(target_os = "macos", feature = "formal-preview"))]
+mod transcript_panel;
 use crate::{formal_host::FormalHost, formal_platform::HostEnvironment};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -29,6 +31,8 @@ pub struct FormalState {
     pub host: Arc<Mutex<Option<FormalHost>>>,
     #[cfg(all(target_os = "macos", feature = "formal-preview"))]
     picker_open: Arc<AtomicBool>,
+    #[cfg(all(target_os = "macos", feature = "formal-preview"))]
+    document_search: Arc<Mutex<()>>,
     pub approved_close: Arc<AtomicBool>,
     close: Arc<Mutex<Option<CloseReceipt>>>,
     generation: Arc<AtomicU64>,
@@ -88,6 +92,8 @@ impl FormalState {
             host: Arc::new(Mutex::new(Some(host))),
             #[cfg(all(target_os = "macos", feature = "formal-preview"))]
             picker_open: Arc::new(AtomicBool::new(false)),
+            #[cfg(all(target_os = "macos", feature = "formal-preview"))]
+            document_search: Arc::new(Mutex::new(())),
             approved_close: Arc::new(AtomicBool::new(false)),
             close: Arc::new(Mutex::new(None)),
             generation: Arc::new(AtomicU64::new(0)),
@@ -237,7 +243,12 @@ pub async fn formal_request<R: Runtime>(
     #[cfg(all(target_os = "macos", feature = "formal-preview"))]
     if matches!(
         request["command"].as_str(),
-        Some("pickProjectDocument" | "listProjectDocuments" | "readProjectDocument")
+        Some(
+            "pickProjectDocument"
+                | "listProjectDocuments"
+                | "readProjectDocument"
+                | "searchProjectDocuments"
+        )
     ) {
         return document_panel::run(window, state.inner().clone(), request).await;
     }
@@ -252,6 +263,10 @@ pub async fn formal_request<R: Runtime>(
         )
     ) {
         return backup_panel::run(window, state.inner().clone(), request).await;
+    }
+    #[cfg(all(target_os = "macos", feature = "formal-preview"))]
+    if request["command"] == "exportSessionTranscript" {
+        return transcript_panel::run(window, state.inner().clone(), request).await;
     }
     #[cfg(all(target_os = "macos", feature = "formal-preview"))]
     if request["command"] == "bindProjectDirectory" {
@@ -394,6 +409,8 @@ mod tests {
             host: Arc::new(Mutex::new(None)),
             #[cfg(all(target_os = "macos", feature = "formal-preview"))]
             picker_open: Arc::new(AtomicBool::new(false)),
+            #[cfg(all(target_os = "macos", feature = "formal-preview"))]
+            document_search: Arc::new(Mutex::new(())),
             approved_close: Arc::new(AtomicBool::new(false)),
             generation: Arc::new(AtomicU64::new(1)),
             environment_sequence: Arc::new(AtomicU64::new(0)),

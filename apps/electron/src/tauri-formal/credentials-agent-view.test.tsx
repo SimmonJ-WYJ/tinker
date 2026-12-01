@@ -184,6 +184,7 @@ test.each([true, false])('a cited revision sends on its guarded route with a loc
   const reads: string[] = []
   window.__TAURI_FORMAL__ = { hydrated() {}, prepareRevision: async () => { throw new Error('unexpected preparation') },
     projectDocuments: {
+      search: async () => ({ hits: [], truncated: false }),
       list: async () => [], pick: async () => null,
       read: async (workspace, range) => {
         reads.push(workspace)

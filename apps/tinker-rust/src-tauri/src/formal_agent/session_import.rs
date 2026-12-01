@@ -13,6 +13,8 @@ use std::{
 
 pub(crate) enum DocumentStep {
     Begin,
+    BeginSearch(String),
+    CheckSearch(u64),
     Commit {
         epoch: u64,
         prepared: crate::formal_documents::PreparedDocument,
@@ -22,6 +24,15 @@ pub(crate) enum DocumentStep {
 }
 pub(crate) enum ImportStep {
     Backup(super::project_backup::Step),
+    ExportTranscript {
+        session_id: String,
+        epoch: u64,
+    },
+    SaveTranscript {
+        session_id: String,
+        epoch: u64,
+        staged: crate::formal_commands::image_disk::StagedExport,
+    },
     Document {
         workspace: String,
         step: DocumentStep,
@@ -49,8 +60,17 @@ pub(crate) enum ImportStep {
 }
 pub(crate) enum ImportReply {
     BackupBytes(Vec<u8>),
+    TranscriptBytes(Vec<u8>),
+    DocumentSearch {
+        root: crate::formal_platform::TrustedRoot,
+        epoch: u64,
+        query: String,
+    },
     Document(serde_json::Value),
-    Permit { destination: PathBuf, epoch: u64 },
+    Permit {
+        destination: PathBuf,
+        epoch: u64,
+    },
     Valid,
     Committed(bool),
     Projects(crate::formal_platform::project_catalog::ImportedProjects),
@@ -113,6 +133,29 @@ impl Actor {
             }
         }
         match step {
+            ImportStep::ExportTranscript { session_id, epoch } => {
+                if epoch != now {
+                    return Err(DesktopError("closing"));
+                }
+                Ok(ImportReply::TranscriptBytes(
+                    self.export_transcript(&session_id)?,
+                ))
+            }
+            ImportStep::SaveTranscript {
+                session_id,
+                epoch,
+                staged,
+            } => {
+                if epoch != now {
+                    return Err(DesktopError("closing"));
+                }
+                self.transcript_session(&session_id)?;
+                staged.commit().map_err(|error| match error.0 {
+                    "imageFileExists" => DesktopError("transcriptFileExists"),
+                    _ => DesktopError("transcriptFileUnavailable"),
+                })?;
+                Ok(ImportReply::Valid)
+            }
             ImportStep::Backup(step) => self.project_backup(now, step),
             ImportStep::Document { workspace, step } => {
                 self.platform.require_workspace(
@@ -120,6 +163,19 @@ impl Actor {
                 )?;
                 use crate::formal_documents;
                 let value = match step {
+                    DocumentStep::BeginSearch(query) => {
+                        return Ok(ImportReply::DocumentSearch {
+                            root: self.root.clone(),
+                            epoch: now,
+                            query,
+                        });
+                    }
+                    DocumentStep::CheckSearch(epoch) => {
+                        if epoch != now {
+                            return Err(DesktopError("closing"));
+                        }
+                        return Ok(ImportReply::Valid);
+                    }
                     DocumentStep::Begin => {
                         return Ok(ImportReply::Permit {
                             destination: self.root.path().to_owned(),

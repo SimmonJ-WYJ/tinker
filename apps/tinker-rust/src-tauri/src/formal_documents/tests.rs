@@ -439,3 +439,234 @@ fn portable_pdf_restores_blank_page_boundaries_without_shipping_input_file() {
     assert_eq!(out.document.page_line_counts, Some(vec![1, 0, 2]));
     assert_eq!(out.text, "second line");
 }
+
+#[test]
+fn search_owned_documents_with_literal_matches_in_source_order() {
+    let f = Fixture::new();
+    let base = &f.0;
+    let first =
+        import_selected(base, "p", "same.md", "开头\nFirst 标记.*\nlast".as_bytes()).unwrap();
+    let second = import_selected(base, "p", "same.md", "second 标记.*".as_bytes()).unwrap();
+    let earlier = import_selected(base, "p", "a.txt", "first\n标记.* 标记.*".as_bytes()).unwrap();
+    import_selected(base, "q", "a.txt", "foreign 标记.*".as_bytes()).unwrap();
+    fs::write(base.path().join("unselected.txt"), "unselected 标记.*").unwrap();
+
+    let reopened = TrustedRoot::open_temporary(base.path()).unwrap();
+    let result = search(&reopened, "p", "  标记.* ").unwrap();
+    assert!(!result.truncated);
+    let locations: Vec<_> = result
+        .hits
+        .iter()
+        .map(|h| {
+            (
+                &h.document_id,
+                h.filename.as_str(),
+                h.page,
+                h.start_line,
+                h.end_line,
+            )
+        })
+        .collect();
+    assert_eq!(
+        locations,
+        [
+            (&earlier.document_id, "a.txt", None, 2, 2),
+            (&first.document_id, "same.md", None, 2, 2),
+            (&second.document_id, "same.md", None, 1, 1),
+        ]
+    );
+    assert_eq!(result.hits[1].snippet, "First 标记.*");
+    assert!(search(base, "p", "absent").unwrap().hits.is_empty());
+    assert!(search(base, "missing", "标记").unwrap().hits.is_empty());
+    assert!(!project_path(base, "missing").unwrap().exists());
+}
+
+#[test]
+fn search_bounds_query_hits_and_unicode_snippets() {
+    let f = Fixture::new();
+    let root = &f.0;
+    let long_line = format!("{}İSTANBUL{}", "🌱".repeat(90), "界".repeat(1200));
+    import_selected(root, "p", "a.txt", long_line.as_bytes()).unwrap();
+    let hit = search(root, "p", "i\u{307}stanbuL")
+        .unwrap()
+        .hits
+        .pop()
+        .unwrap();
+    assert!(hit.snippet.contains("İSTANBUL"));
+    assert!(hit.snippet.chars().count() <= 162);
+    assert!(search(root, "p", " \t ").unwrap().hits.is_empty());
+    assert!(search(root, "p", &"a".repeat(256)).unwrap().hits.is_empty());
+    assert_eq!(
+        search(root, "p", &"界".repeat(86)).unwrap_err().0,
+        "invalidParams"
+    );
+
+    import_selected(root, "p", "b.txt", "Hit\n".repeat(50).as_bytes()).unwrap();
+    let exact = search(root, "p", "hit").unwrap();
+    assert_eq!(exact.hits.len(), 50);
+    assert!(!exact.truncated);
+    import_selected(root, "p", "c.txt", b"HIT").unwrap();
+    let more = search(root, "p", "hit").unwrap();
+    assert_eq!(more.hits, exact.hits);
+    assert!(more.truncated);
+}
+
+#[test]
+fn search_rejects_corruption_even_when_earlier_hits_exceed_limit() {
+    let f = Fixture::new();
+    import_selected(&f.0, "p", "a.txt", "Hit\n".repeat(51).as_bytes()).unwrap();
+    let second = import_selected(&f.0, "p", "b.txt", b"untouched").unwrap();
+    let dir = project_path(&f.0, "p").unwrap();
+    fs::write(
+        dir.join(record_name(slot(&second.document_id).unwrap())),
+        b"{}",
+    )
+    .unwrap();
+    assert_eq!(search(&f.0, "p", "Hit").unwrap_err().0, "corruptSnapshot");
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn search_pdf_returns_physical_page_and_page_relative_line_for_reopening() {
+    let f = Fixture::new();
+    let pdf = pdf_fixture(&[&[], &["first line", "One NEEDLE"], &[], &["Needle last"]]);
+    let doc = import_selected(&f.0, "p", "same.pdf", &pdf).unwrap();
+    let restored = Fixture::new();
+    let records = export_portable(&f.0, "p").unwrap();
+    stage_portable(&restored.0, "p", &records).unwrap();
+    drop(f);
+    let root = TrustedRoot::open_temporary(restored.0.path()).unwrap();
+    let result = search(&root, "p", "needle").unwrap();
+    assert_eq!(result.hits.len(), 2);
+    for (hit, (page, line)) in result.hits.iter().zip([(2, 2), (4, 1)]) {
+        assert_eq!(
+            (&hit.document_id, hit.page, hit.start_line, hit.end_line),
+            (&doc.document_id, Some(page), line, line)
+        );
+        let pick = DocumentSelection {
+            page: hit.page,
+            ..selection(&doc, line, line)
+        };
+        assert_eq!(read(&root, "p", &pick).unwrap().text, hit.snippet);
+    }
+}
+
+#[test]
+fn search_wrapped_spans_return_original_ranges_and_case_including_overlapping_starts() {
+    let f = Fixture::new();
+    let root = &f.0;
+    let doc = import_selected(
+        root,
+        "p",
+        "notes.md",
+        "  Before İSTANBUL  \n\t中文.*\n  end!\nEcho\nEcho\nEcho Echo".as_bytes(),
+    )
+    .unwrap();
+    let hits = search(root, "p", "i\u{307}stanbul 中文.* end")
+        .unwrap()
+        .hits;
+    assert_eq!(hits.len(), 1);
+    let hit = &hits[0];
+    assert_eq!((hit.start_line, hit.end_line), (1, 3));
+    assert!(hit.snippet.contains("İSTANBUL 中文.* end"));
+    assert_eq!(
+        read(root, "p", &selection(&doc, hit.start_line, hit.end_line))
+            .unwrap()
+            .text,
+        "  Before İSTANBUL  \n\t中文.*\n  end!"
+    );
+    let echoes = search(root, "p", "echo echo").unwrap().hits;
+    assert_eq!(
+        echoes
+            .iter()
+            .map(|h| (h.start_line, h.end_line))
+            .collect::<Vec<_>>(),
+        [(4, 5), (5, 6), (6, 6)]
+    );
+    assert_eq!(
+        search(root, "p", "before").unwrap().hits[0].snippet,
+        "  Before İSTANBUL  "
+    );
+}
+
+#[test]
+fn search_wrapped_spans_respect_paragraph_document_and_literal_space_boundaries() {
+    let f = Fixture::new();
+    let root = &f.0;
+    import_selected(root, "p", "1.md", b"alpha\n \t \nbeta\nalpha  beta\nalpha").unwrap();
+    import_selected(root, "p", "2.md", b"beta\nAlpha\nBeta").unwrap();
+    let result = search(root, "p", "alpha beta").unwrap();
+    assert_eq!(
+        result
+            .hits
+            .iter()
+            .map(|h| (h.filename.as_str(), h.start_line, h.end_line))
+            .collect::<Vec<_>>(),
+        [("2.md", 2, 3)]
+    );
+    let literal = search(root, "p", "alpha  beta").unwrap();
+    assert_eq!(literal.hits.len(), 1);
+    assert_eq!(literal.hits[0].snippet, "alpha  beta");
+}
+
+#[test]
+fn search_wrapped_spans_skip_unopenable_original_excerpts_and_include_exact_limits() {
+    let f = Fixture::new();
+    let root = &f.0;
+    let exact = format!(
+        "{} LEFT\n RIGHT",
+        "x".repeat(MAX_EXCERPT_BYTES - " LEFT\n RIGHT".len())
+    );
+    let doc = import_selected(root, "p", "exact.txt", exact.as_bytes()).unwrap();
+    import_selected(root, "p", "large.txt", format!("x{exact}").as_bytes()).unwrap();
+    let hits = search(root, "p", "left right").unwrap().hits;
+    assert_eq!(hits.len(), 1);
+    assert_eq!(hits[0].document_id, doc.document_id);
+    assert_eq!(read(root, "p", &selection(&doc, 1, 2)).unwrap().text, exact);
+
+    let doc = import_selected(
+        root,
+        "p",
+        "lines.txt",
+        "a\n".repeat(MAX_EXCERPT_LINES + 1).as_bytes(),
+    )
+    .unwrap();
+    let query = vec!["a"; MAX_EXCERPT_LINES].join(" ");
+    let hits = search(root, "p", &query).unwrap().hits;
+    assert_eq!(
+        hits.iter()
+            .map(|h| (&h.document_id, h.start_line, h.end_line))
+            .collect::<Vec<_>>(),
+        [(&doc.document_id, 1, 80), (&doc.document_id, 2, 81)]
+    );
+    assert!(search(root, "p", &format!("{query} a"))
+        .unwrap()
+        .hits
+        .is_empty());
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn search_wrapped_spans_stay_on_the_original_pdf_page_after_restore() {
+    let f = Fixture::new();
+    let pdf = pdf_fixture(&[&["page end"], &[], &["begins", "Page", "END"]]);
+    let doc = import_selected(&f.0, "p", "pages.pdf", &pdf).unwrap();
+    let restored = Fixture::new();
+    stage_portable(&restored.0, "p", &export_portable(&f.0, "p").unwrap()).unwrap();
+    assert!(search(&restored.0, "p", "end begins")
+        .unwrap()
+        .hits
+        .is_empty());
+    let hits = search(&restored.0, "p", "page end").unwrap().hits;
+    assert_eq!(
+        hits.iter()
+            .map(|h| (h.page, h.start_line, h.end_line))
+            .collect::<Vec<_>>(),
+        [(Some(1), 1, 1), (Some(3), 2, 3)]
+    );
+    let pick = DocumentSelection {
+        page: hits[1].page,
+        ..selection(&doc, hits[1].start_line, hits[1].end_line)
+    };
+    assert_eq!(read(&restored.0, "p", &pick).unwrap().text, "Page\nEND");
+}

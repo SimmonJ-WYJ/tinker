@@ -24,6 +24,7 @@ export interface ActiveRun {
   cursor: number
 }
 export interface Bootstrap {
+  nativeSessionTranscriptExport?: boolean
   nativeConversationRevisions?: boolean
   nativeProjectBackups?: boolean
   nativeProjectDocuments?: boolean

@@ -57,6 +57,7 @@ try {
   window.__TAURI_FORMAL__ = {
     prepareRevision: transport.bootstrap.nativeConversationRevisions && !transport.bootstrap.queueing
       ? input => transport.invoke('agent:prepare-revision', input) : undefined,
+    exportSessionTranscript: transport.exportSessionTranscript,
     projectBackups: transport.bootstrap.nativeProjectBackups ? createProjectBackups(transport.command) : undefined,
     projectDocuments: transport.bootstrap.nativeProjectDocuments ? createProjectDocuments(transport.command) : undefined,
     imageAssets,

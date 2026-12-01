@@ -112,7 +112,21 @@
     "expand": "Expand preview",
     "close": "Close preview"
   },
+  "transcript": {
+    "export": "Export as Markdown…",
+    "exporting": "Exporting…",
+    "saved": "Conversation exported",
+    "empty": "This conversation has no messages to export.",
+    "active": "Wait for the current response to finish, then export again.",
+    "tooLarge": "This conversation is too large to export.",
+    "missing": "This conversation is no longer available.",
+    "dialogBusy": "Close the open file dialog, then export again.",
+    "corrupt": "This imported conversation failed its integrity check and cannot be exported.",
+    "fileExists": "A file already exists there. Choose a different name.",
+    "failed": "Could not save the conversation. Check the destination and try again."
+  },
   "agentHeader": {
+    "more": "More",
     "editTitle": "Edit title",
     "openFilePanel": "Open file panel",
     "openSessionFolder": "Open session folder"
@@ -180,6 +194,15 @@
     "unavailable": "Task status is unavailable."
   },
   "documents": {
+    "searchText": "Search document text",
+    "search": "Search",
+    "searching": "Searching documents…",
+    "searchTruncated": "Showing the first {{count}} matches. Refine your search to see others.",
+    "searchCount_one": "{{count}} matching passage",
+    "searchCount_other": "{{count}} matching passages",
+    "noMatches": "No matching passages in this project.",
+    "searchBusy": "Another search is in progress. Try again shortly.",
+    "searchQueryError": "Use a shorter search term (up to 256 UTF-8 bytes).",
     "title": "Project documents",
     "source": "{{name}} · lines {{start}}–{{end}}",
     "empty": "No documents imported. Choose a text file, Markdown file, or PDF with selectable text.",
