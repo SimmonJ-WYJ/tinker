@@ -22,7 +22,9 @@ function messageIdentity(message: SDKMessage): string | undefined {
 }
 export function reconcileToolSnapshot(previous: ToolSnapshotState, run: string, snapshot: ToolRunSnapshotEvent): ToolSnapshotState {
   const toolIds = new Set(Array.from({length:4}, (_, round) => `${run}-tool-${round}`))
-  const permissionIds = new Set(Array.from({length:4}, (_, round) => `p-${run}-${round}`))
+  const permissionIds = new Set(
+    Array.from({ length: 4 }, (_, round) => [`p-${run}-${round}`, `p-${run}-${round}-r2`, `p-${run}-${round}-r3`]).flat(),
+  )
   // 缺失或冲突身份不能授权破坏性替换，也不从裸 UUID 猜测旧 Electron 消息归属。
   if (!run || snapshot.sdkMessages.some(message => (message as Record<string, unknown>)._desktopRunId !== run || messageIdentity(message) === undefined)) return previous
   if (snapshot.pendingPermissions.some(permission => !permissionIds.has(permission.requestId))) return previous

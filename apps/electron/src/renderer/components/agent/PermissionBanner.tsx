@@ -70,6 +70,9 @@ export function PermissionBanner({ sessionId }: PermissionBannerProps): React.Re
         requestId: request.requestId,
         behavior,
         alwaysAllow,
+        ...(behavior === 'allow' && request.toolPreview.kind === 'fileDiff'
+          ? { approvalHash: request.toolPreview.approvalHash }
+          : {}),
       })
       setAllRequests((prev) => {
         const map = new Map(prev)
@@ -135,6 +138,8 @@ export function PermissionBanner({ sessionId }: PermissionBannerProps): React.Re
     toolName: request.toolName,
     preview: request.toolPreview,
     fallbackDescription: descriptionText,
+    staleNoticeText: t('permission.fileChangedReconfirm'),
+    projectLabel: t('permission.projectLabel'),
   })
 
   const billingNotice = request.toolName === 'mcp__asci-image__generate_image'
@@ -210,12 +215,20 @@ interface ToolPreviewProps {
   toolName: string
   preview: ToolPreviewData
   fallbackDescription: string
+  staleNoticeText: string
+  projectLabel: string
 }
 
 const PRE_CLASS = 'text-sm font-mono text-muted-foreground overflow-x-auto whitespace-pre-wrap break-all max-h-[80px] overflow-y-auto scrollbar-thin'
 
-/** 渲染 main 已脱敏的 ToolPreview（#710）：Bash 命令 / 文件 / 模式 / redacted（未知工具脱敏预览）。 */
-function ToolPreview({ toolName, preview, fallbackDescription }: ToolPreviewProps): React.ReactElement | null {
+/** 渲染 main 已脱敏的 ToolPreview（#710）：Bash 命令 / 文件 / 文件差异 / 模式 / redacted（未知工具脱敏预览）。 */
+function ToolPreview({
+  toolName,
+  preview,
+  fallbackDescription,
+  staleNoticeText,
+  projectLabel,
+}: ToolPreviewProps): React.ReactElement | null {
   switch (preview.kind) {
     case 'command':
       return <pre className={PRE_CLASS}>{preview.command}</pre>
@@ -231,6 +244,64 @@ function ToolPreview({ toolName, preview, fallbackDescription }: ToolPreviewProp
           </div>
         </div>
       )
+    case 'fileDiff': {
+      const lines = preview.diff.split('\n')
+      if (lines.at(-1) === '') lines.pop()
+      return (
+        <div
+          className="space-y-1.5 text-xs"
+          data-permission-diff="true"
+          data-approval-hash={preview.approvalHash}
+          data-approval-revision={preview.revision}
+        >
+          {preview.staleNotice && (
+            <div
+              role="alert"
+              data-permission-stale="true"
+              className="rounded px-2 py-1 text-xs bg-destructive/10 text-destructive border border-destructive/20"
+            >
+              {staleNoticeText}
+            </div>
+          )}
+          <div className="flex flex-wrap items-center gap-2 bg-background/50 rounded px-2 py-1">
+            <FileText className="size-3.5 text-muted-foreground flex-shrink-0" />
+            <span className="text-muted-foreground">{projectLabel}</span>
+            <span className="font-medium text-foreground" data-permission-project={preview.projectName}>
+              {preview.projectName}
+            </span>
+            <span className="font-mono break-all text-foreground" data-permission-file={preview.path}>
+              {preview.path}
+            </span>
+            <span className="ml-auto font-mono text-muted-foreground">
+              +{preview.additions} -{preview.deletions}
+            </span>
+          </div>
+          <div className="rounded-md bg-code-container-bg text-code-container-fg font-mono text-xs leading-relaxed max-h-[180px] overflow-auto scrollbar-thin">
+            {lines.map((line, i) => {
+              const isDel = line.startsWith('-') && !line.startsWith('---')
+              const isAdd = line.startsWith('+') && !line.startsWith('+++')
+              const isMeta = line.startsWith('@@') || line.startsWith('---') || line.startsWith('+++')
+              return (
+                <div
+                  key={i}
+                  className={
+                    isDel
+                      ? 'bg-diff-del-bg text-diff-del-text px-2 whitespace-pre-wrap break-all'
+                      : isAdd
+                        ? 'bg-diff-add-bg text-diff-add-text px-2 whitespace-pre-wrap break-all'
+                        : isMeta
+                          ? 'text-code-container-muted px-2 whitespace-pre-wrap break-all'
+                          : 'text-code-container-fg/90 px-2 whitespace-pre-wrap break-all'
+                  }
+                >
+                  {line || ' '}
+                </div>
+              )
+            })}
+          </div>
+        </div>
+      )
+    }
     case 'pattern':
       return (
         <div className="flex items-start gap-2 text-xs bg-background/50 rounded px-2 py-1.5">

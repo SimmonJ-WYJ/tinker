@@ -13,7 +13,55 @@ fn preview_path(path: &Value) -> &str {
         .unwrap_or("—")
 }
 pub fn permission(turn: &Value, ticket: &Value) -> Value {
-    json!({"requestId":ticket["permissionId"],"sessionId":turn["sessionId"],"toolName":ticket["call"]["name"],"toolPreview":{"kind":"file","path":preview_path(&ticket["call"]["arguments"]["path"])},"description":"Read synthetic workspace data","descriptionI18n":{"key":"banner.description.syntheticWorkspace"},"dangerLevel":"safe","canAlwaysAllow":false})
+    let tool = ticket["call"]["name"].as_str().unwrap_or_default();
+    let preview = &ticket["preview"];
+    if tool == "workspace_edit" && !preview.is_null() {
+        let path = preview_path(&preview["path"]);
+        let project = preview["projectName"].as_str().unwrap_or("");
+        return json!({
+            "requestId": ticket["permissionId"],
+            "sessionId": turn["sessionId"],
+            "toolName": tool,
+            "toolPreview": {
+                "kind": "fileDiff",
+                "projectName": project,
+                "path": path,
+                "diff": preview["diff"],
+                "additions": preview["additions"],
+                "deletions": preview["deletions"],
+                "approvalHash": preview["approvalHash"],
+                "revision": preview["revision"],
+                "staleNotice": preview["staleNotice"],
+            },
+            "description": format!("Edit {path} in {project}"),
+            "descriptionI18n": {
+                "key": "banner.description.projectFileEdit",
+                "params": { "project": project, "path": path }
+            },
+            "dangerLevel": "normal",
+            "canAlwaysAllow": false
+        });
+    }
+    let path = preview_path(&ticket["call"]["arguments"]["path"]);
+    if ticket["workspaceRevision"]
+        .as_str()
+        .is_some_and(|r| r.starts_with("proj-"))
+    {
+        return json!({
+            "requestId": ticket["permissionId"],
+            "sessionId": turn["sessionId"],
+            "toolName": tool,
+            "toolPreview": { "kind": "file", "path": path },
+            "description": format!("Read project file {path}"),
+            "descriptionI18n": {
+                "key": "banner.description.projectWorkspaceRead",
+                "params": { "path": path }
+            },
+            "dangerLevel": "safe",
+            "canAlwaysAllow": false
+        });
+    }
+    json!({"requestId":ticket["permissionId"],"sessionId":turn["sessionId"],"toolName":tool,"toolPreview":{"kind":"file","path":path},"description":"Read synthetic workspace data","descriptionI18n":{"key":"banner.description.syntheticWorkspace"},"dangerLevel":"safe","canAlwaysAllow":false})
 }
 pub fn messages(turn: &Value) -> Vec<Value> {
     let mut sdk = Vec::new();
@@ -31,7 +79,19 @@ pub fn messages(turn: &Value) -> Vec<Value> {
                     }
                     if !m["call"].is_null() {
                         call_round = Some((m["call"]["callId"].clone(), round));
-                        content.push(json!({"type":"tool_use","id":format!("{run}-tool-{round}"),"name":m["call"]["name"],"input":{"path":preview_path(&m["call"]["arguments"]["path"])}}));
+                        let name = m["call"]["name"].as_str().unwrap_or_default();
+                        let path = preview_path(&m["call"]["arguments"]["path"]);
+                        let input = if name == "workspace_edit" {
+                            json!({
+                                "file_path": path,
+                                "path": path,
+                                "old_string": m["call"]["arguments"]["old_string"],
+                                "new_string": m["call"]["arguments"]["new_string"],
+                            })
+                        } else {
+                            json!({ "path": path })
+                        };
+                        content.push(json!({"type":"tool_use","id":format!("{run}-tool-{round}"),"name":name,"input":input}));
                     }
                     (
                         "assistant",

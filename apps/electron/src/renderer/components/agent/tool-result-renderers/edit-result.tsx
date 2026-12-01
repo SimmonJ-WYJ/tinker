@@ -33,8 +33,16 @@ export function EditResultRenderer({ result, isError, input, basePath }: EditRes
     )
   }
 
+  const nativeReadOnly = Boolean(window.__TAURI_FORMAL__?.nativeProjectCoding)
   const fileActions = filePath ? (
-    <FileActionRow filePath={filePath} basePath={basePath} label={t('agent.toolResult.editedFileLabel')} />
+    nativeReadOnly ? (
+      <div className="flex items-center gap-1.5 text-sm text-muted-foreground flex-wrap">
+        <span>{t('agent.toolResult.editedFileLabel')}</span>
+        <span className="font-mono text-foreground">{filePath}</span>
+      </div>
+    ) : (
+      <FileActionRow filePath={filePath} basePath={basePath} label={t('agent.toolResult.editedFileLabel')} />
+    )
   ) : null
 
   // 任意 .html / .htm 产物：右栏 HtmlRenderer 兜底预览，对话流里不灌 diff 源码，

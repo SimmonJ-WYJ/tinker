@@ -63,6 +63,8 @@ pub(super) struct Respond {
     permission_id: String,
     behavior: Behavior,
     always_allow: bool,
+    #[serde(default)]
+    approval_hash: Option<String>,
 }
 #[derive(Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -153,7 +155,8 @@ impl Inner {
                 decision: match p.behavior {
                     Behavior::Allow => PermissionDecision::Granted,
                     Behavior::Deny => PermissionDecision::Denied,
-                }
+                },
+                approval_hash: p.approval_hash,
             }
         )?))
     }

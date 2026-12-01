@@ -549,7 +549,23 @@ impl Actor {
         let text = input["userMessage"]
             .as_str()
             .ok_or(DesktopError("invalidParams"))?;
-        if input["taskMode"].as_str().is_some_and(|v| v != "search") || has_file_directive(text) {
+        let coding = input["taskMode"].as_str() == Some("coding");
+        if coding && !self.coding_tools_supported() {
+            return Err(DesktopError("unsupported"));
+        }
+        if input["taskMode"]
+            .as_str()
+            .is_some_and(|v| v != "search" && !(coding && v == "coding"))
+            || has_file_directive(text)
+        {
+            return Err(DesktopError("unsupported"));
+        }
+        if coding
+            && (input.get("nativeDocumentReference").is_some()
+                || input.get("nativeImageAction").is_some()
+                || input.get("imageEditReferenceId").is_some()
+                || input.get("expectedConfigRevision").is_some())
+        {
             return Err(DesktopError("unsupported"));
         }
         let session = self.session(sid)?;
@@ -638,7 +654,26 @@ impl Actor {
         }
         let params = json!({"sessionId":sid,"requestId":request,"startedAt":started,
             "profileId":input["channelId"],"modelId":input["modelId"],"userMessage":text,"effort":effort});
-        let turn = if let Some(reference) = reference {
+        let turn = if coding {
+            let workspace_id = session["workspaceId"]
+                .as_str()
+                .ok_or(DesktopError("projectDirectoryUnavailable"))?;
+            let bound = self.platform.bound_project_directory(workspace_id)?;
+            let executor = std::sync::Arc::new(
+                crate::project_workspace::ProjectWorkspaceExecutor::new(bound)?,
+            );
+            use crate::tool_types::ToolExecutor;
+            let options = crate::tool_types::ToolRunOptions::new(
+                executor.workspace_revision().into(),
+                std::time::Duration::from_secs(60),
+                std::time::Duration::from_secs(120),
+            )?;
+            self.runtime.send_coding_tools(
+                crate::desktop_runtime::protocol::decode(params)?,
+                executor,
+                options,
+            )?
+        } else if let Some(reference) = reference {
             let workspace = input["workspaceId"]
                 .as_str()
                 .ok_or(DesktopError("workspaceMismatch"))?;

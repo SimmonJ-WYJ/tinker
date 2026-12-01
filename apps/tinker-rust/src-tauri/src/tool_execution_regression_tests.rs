@@ -90,6 +90,7 @@ fn grant(c: &RunController) {
         PermissionReply {
             permission_id: p.permission_id,
             decision: PermissionDecision::Granted,
+            approval_hash: None,
         },
     )
     .unwrap();

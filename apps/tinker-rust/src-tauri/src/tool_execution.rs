@@ -303,7 +303,10 @@ impl RunController {
         for event in &run.events {
             if let ToolRecordKind::PermissionResolved { receipt } = &event.event {
                 if receipt.permission_id == reply.permission_id {
-                    return if receipt.decision == reply.decision {
+                    // 重放只对完全相同的决定（含批准哈希）返回原回执。
+                    return if receipt.decision == reply.decision
+                        && receipt.approval_hash == reply.approval_hash
+                    {
                         Ok(receipt.clone())
                     } else {
                         Err(RunError::PermissionConflict)
@@ -321,15 +324,32 @@ impl RunController {
         if a.run.snapshot.pending.as_ref().map(|p| &p.permission_id) != Some(&reply.permission_id) {
             return Err(RunError::PermissionNotFound);
         }
+        // 批准必须携带屏幕上展示的差异哈希；其他情况不得携带。
+        let pending_hash = a
+            .run
+            .snapshot
+            .pending
+            .as_ref()
+            .and_then(|p| p.preview.as_ref())
+            .map(|p| p.approval_hash.clone());
+        let hash_ok = match (&pending_hash, reply.decision) {
+            (Some(expected), PermissionDecision::Granted) => {
+                reply.approval_hash.as_deref() == Some(expected.as_str())
+            }
+            _ => reply.approval_hash.is_none(),
+        };
+        if !hash_ok {
+            return Err(RunError::PermissionConflict);
+        }
         if Instant::now() >= a.deadline {
             finish(&mut inner, Err(RunError::RunTimeout))?;
             return Err(RunError::PermissionExpired);
         }
         if a.permission_deadline.is_none_or(|d| Instant::now() >= d) {
-            resolve(&mut inner, PermissionDecision::Expired)?;
+            resolve(&mut inner, PermissionDecision::Expired, None)?;
             return Err(RunError::PermissionExpired);
         }
-        resolve(&mut inner, reply.decision)
+        resolve(&mut inner, reply.decision, reply.approval_hash)
     }
     pub fn cancel_tools(&self, run_id: &str) -> Result<ToolRunSnapshot, RunError> {
         validate_id(run_id)?;
@@ -391,6 +411,7 @@ pub(crate) fn append(inner: &mut Inner, event: ToolRecordKind) -> Result<(), Run
 pub(crate) fn resolve(
     inner: &mut Inner,
     decision: PermissionDecision,
+    approval_hash: Option<String>,
 ) -> Result<PermissionReceipt, RunError> {
     let a = active(inner)?;
     let receipt = PermissionReceipt {
@@ -404,6 +425,7 @@ pub(crate) fn resolve(
             .clone(),
         decision,
         sequence: a.run.snapshot.sequence + 1,
+        approval_hash,
     };
     append(
         inner,

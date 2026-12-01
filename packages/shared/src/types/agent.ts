@@ -1618,6 +1618,17 @@ export type DangerLevel = 'safe' | 'normal' | 'dangerous'
 export type ToolPreview =
   | { kind: 'command'; command: string }
   | { kind: 'file'; path: string; meta?: string }
+  | {
+      kind: 'fileDiff'
+      projectName: string
+      path: string
+      diff: string
+      additions: number
+      deletions: number
+      approvalHash: string
+      revision: number
+      staleNotice?: boolean
+    }
   | { kind: 'pattern'; pattern: string; path?: string }
   | { kind: 'redacted'; preview: string; hash: string; bytes: number }
 
@@ -1662,6 +1673,8 @@ export interface PermissionResponse {
   behavior: 'allow' | 'deny'
   /** 是否记住选择（加入会话白名单） */
   alwaysAllow: boolean
+  /** 仅针对当前展示差异的审批哈希；allow 时随请求返回宿主核验。 */
+  approvalHash?: string
 }
 
 // ===== Agent Teams 数据类型 =====

@@ -77,7 +77,9 @@
       "task": "Launch subtask: {{description}}",
       "taskGeneric": "Launch subtask",
       "generic": "Use tool: {{tool}}",
-      "syntheticWorkspace": "Read synthetic workspace data"
+      "syntheticWorkspace": "Read synthetic workspace data",
+      "projectFileEdit": "Edit {{path}} in {{project}}",
+      "projectWorkspaceRead": "Read project file: {{path}}"
     },
     "permissionRequired": "Permission required",
     "responseFailed": "Could not submit permission decision"

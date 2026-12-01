@@ -116,6 +116,7 @@ impl super::DesktopRuntime {
         if (inner.queue_enabled && !inner.managed)
             || queued
             || inner.tools.contains_key(&source.request.profile_id)
+            || source.task_mode.is_some()
             || retry.request_id == retry.retry_of_request_id
             || !matches!(
                 inner.turn(source)?.status,
@@ -251,6 +252,7 @@ impl Inner {
                 .find(|b| b.request.request_id == p.request_id)
             {
                 return if b.request == p
+                    && b.task_mode.is_none()
                     && b.document_source
                         .as_ref()
                         .map(DocumentSource::selection)
@@ -360,6 +362,7 @@ impl Inner {
             request: p.clone(),
             document_source,
             config_revision: profile.config_revision.clone(),
+            task_mode: None,
             accepted_at: super::activity_time(session.updated_at)?,
             parent_run_id: parent.clone(),
         };
@@ -447,7 +450,7 @@ impl Inner {
         }
         Ok(json!({"turns":turns,"nextAfter":next,"hasMore":next<total}))
     }
-    fn text_route_available(&self, profile: &str, model: &str, revision: &str) -> bool {
+    pub(super) fn text_route_available(&self, profile: &str, model: &str, revision: &str) -> bool {
         self.profiles.get(profile).is_some_and(|p| {
             p.config_revision == revision && p.models.iter().any(|m| m.model_id == model)
         }) && self.availability.as_ref().is_none_or(|available| {

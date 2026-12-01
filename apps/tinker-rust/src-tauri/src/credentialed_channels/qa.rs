@@ -378,7 +378,7 @@ fn serve(
                 method,
                 phase: "cancelled",
             };
-            let Some(_key_version) = key_version else {
+            let Some(key_version) = key_version else {
                 evidence.phase = "unauthorized";
                 s.write_all(
                     b"HTTP/1.1 401 Unauthorized\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
@@ -414,6 +414,10 @@ fn serve(
                 s.write_all(
                     b"HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
                 )?;
+                return Ok(());
+            }
+            if !anthropic && request.get("tools").is_some() {
+                evidence.phase = qa_coding::respond(s, key_version, &request)?;
                 return Ok(());
             }
             let last = request["messages"]
@@ -616,3 +620,6 @@ mod tests;
 
 #[path = "qa_images.rs"]
 mod qa_images;
+
+#[path = "qa_coding.rs"]
+mod qa_coding;

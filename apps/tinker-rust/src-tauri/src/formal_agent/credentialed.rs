@@ -213,6 +213,11 @@ impl Actor {
                         {
                             return Err(DesktopError("modelCapabilityMismatch"));
                         }
+                        if input["taskMode"].as_str() == Some("coding")
+                            && rev.channel.protocol != crate::chat_http::HttpProtocol::OpenaiChat
+                        {
+                            return Err(DesktopError("toolUnsupported"));
+                        }
                         let scope = platform.vault_scope();
                         let key = Arc::new(vault.acquire_bound_cancellable(
                             &scope,

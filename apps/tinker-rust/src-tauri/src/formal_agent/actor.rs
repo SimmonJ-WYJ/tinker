@@ -140,6 +140,7 @@ impl Actor {
                         });
                         self.reject_waiters();
                         drop(self);
+                        drop(rx);
                         let _ = reply.send(result);
                         return;
                     }
@@ -173,6 +174,7 @@ impl Actor {
                     let result = self.cancel_all();
                     self.reject_waiters();
                     drop(self);
+                    drop(rx);
                     let _ = reply.send(result.map(|_| Value::Null));
                     return;
                 }
@@ -312,6 +314,9 @@ impl Actor {
     pub(super) fn projects_supported(&self) -> bool {
         self.images.is_some()
     }
+    pub(super) fn coding_tools_supported(&self) -> bool {
+        self.credentialed.is_some() && self.projects_supported()
+    }
     pub(super) fn native_task_lifecycle(&self) -> bool {
         cfg!(all(target_os = "macos", feature = "formal-preview")) && self.images.is_some()
     }
@@ -349,7 +354,7 @@ impl Actor {
                     e.resync = true;
                 }
                 Ok(Some(
-                    json!({"version":1,"generation":self.generation,"platformSnapshot":self.platform.bootstrap()?,"activeRuns":self.active_runs()?,"queueing":self.queueing,"nativeImages":self.images.is_some(),"nativeConversationRevisions":self.projects_supported(),"nativeImageAssetReads":self.images.is_some(),"nativeTaskLifecycle":self.native_task_lifecycle(),"nativeImageTaskLifecycle":self.native_task_lifecycle(),"nativeProjectTaskStatuses":self.native_task_lifecycle()&&self.projects_supported(),"nativeProjectBackups":cfg!(all(target_os="macos",feature="formal-preview"))&&self.projects_supported(),"nativeProjectDocuments":cfg!(all(target_os="macos",feature="formal-preview"))&&self.projects_supported(),"nativeProjectBinding":cfg!(all(target_os="macos",feature="formal-preview"))&&self.projects_supported(),"nativeSessionImport":cfg!(all(target_os="macos",feature="formal-preview"))&&self.projects_supported(),"nativeImageFiles":cfg!(all(target_os="macos",feature="formal-preview"))&&self.images.is_some(),"credentialedChannels":self.credentialed.is_some()}),
+                    json!({"version":1,"generation":self.generation,"platformSnapshot":self.platform.bootstrap()?,"activeRuns":self.active_runs()?,"queueing":self.queueing,"nativeImages":self.images.is_some(),"nativeConversationRevisions":self.projects_supported(),"nativeImageAssetReads":self.images.is_some(),"nativeTaskLifecycle":self.native_task_lifecycle(),"nativeImageTaskLifecycle":self.native_task_lifecycle(),"nativeProjectTaskStatuses":self.native_task_lifecycle()&&self.projects_supported(),"nativeProjectBackups":cfg!(all(target_os="macos",feature="formal-preview"))&&self.projects_supported(),"nativeProjectDocuments":cfg!(all(target_os="macos",feature="formal-preview"))&&self.projects_supported(),"nativeProjectBinding":cfg!(all(target_os="macos",feature="formal-preview"))&&self.projects_supported(),"nativeProjectCoding":self.coding_tools_supported(),"nativeSessionImport":cfg!(all(target_os="macos",feature="formal-preview"))&&self.projects_supported(),"nativeImageFiles":cfg!(all(target_os="macos",feature="formal-preview"))&&self.images.is_some(),"credentialedChannels":self.credentialed.is_some()}),
                 ))
             }
             Command::Attach { observed, .. } => {

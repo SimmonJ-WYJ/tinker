@@ -32,8 +32,10 @@ export function ToolResultRenderer({ toolName, input, result, isError, basePath 
     case 'Bash':
       return <BashResultRenderer result={result} isError={isError} input={input} />
     case 'Read':
+    case 'workspace_read':
       return <ReadResultRenderer result={result} isError={isError} input={input} />
     case 'Edit':
+    case 'workspace_edit':
       return <EditResultRenderer result={result} isError={isError} input={input} basePath={basePath} />
     case 'Write':
       return <WriteResultRenderer result={result} isError={isError} input={input} basePath={basePath} />

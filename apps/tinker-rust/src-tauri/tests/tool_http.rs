@@ -146,6 +146,7 @@ fn real_file_result_returns_to_owned_http_after_permission() {
                     PermissionReply {
                         permission_id: ticket.permission_id,
                         decision: PermissionDecision::Granted,
+                        approval_hash: None,
                     },
                 )
                 .unwrap();
@@ -354,6 +355,7 @@ fn cross_round_key_never_reaches_snapshots_or_disk() {
                     PermissionReply {
                         permission_id: ticket.permission_id,
                         decision: PermissionDecision::Granted,
+                        approval_hash: None,
                     },
                 )
                 .unwrap();

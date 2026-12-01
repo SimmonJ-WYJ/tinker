@@ -140,6 +140,7 @@ impl Inner {
                     document_source: None,
                     request,
                     config_revision: initial.config_revision.clone(),
+                    task_mode: None,
                     accepted_at,
                     parent_run_id: Some(parent.clone()),
                 };

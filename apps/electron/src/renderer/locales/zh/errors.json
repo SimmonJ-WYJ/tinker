@@ -115,6 +115,12 @@
     "recoveryRequired": "无法确认持久化操作结果。请重新打开预览并检查恢复的状态。",
     "storageLimit": "已达到渠道或凭据容量限制，未移除任何历史记录。",
     "storeIo": "无法保存配置，新输入的替换密钥仍保留在当前表单中。",
-    "catalogUnavailable": "无法验证模型清单，未执行模型对话。"
+    "catalogUnavailable": "无法验证模型清单，未执行模型对话。",
+    "projectDirectoryUnavailable": "请先为当前项目绑定一个可读的本地目录。",
+    "toolUnsupported": "当前所选渠道协议或入口暂不支持 Coding 文件修改工具。",
+    "toolArguments": "待修改文件路径或参数不合法，已在执行前拦截。",
+    "toolLimit": "目标文件或生成的差异超出预览安全限制，未写入磁盘。",
+    "toolFailed": "项目文件操作未能完成，未写入任何修改。",
+    "runTimeout": "操作在确认完成前已超时，未写入任何修改。"
   }
 }

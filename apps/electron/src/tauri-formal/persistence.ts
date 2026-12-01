@@ -24,6 +24,7 @@ export interface FormalLifecycleMarker {
   }
   projectTaskStatuses?(workspaceId: string): Promise<import('./project-tasks').ProjectTaskStatus[]>
   bindProjectDirectory?(workspaceId: string): Promise<boolean>
+  nativeProjectCoding?: boolean
   importSessions?: import('./session-import').SessionImporter
   imageFiles?: import('./image-files').NativeImageFiles
   nativeImages?: boolean

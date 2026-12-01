@@ -36,10 +36,11 @@ import { draftSessionIdsAtom } from '@/atoms/draft-session-atoms'
 interface ProjectSwitcherProps {
   /** 触发器形态：button 文本按钮 / icon 仅图标（收起状态用） */
   variant?: 'button' | 'icon' | 'list' | 'composer'
+  selectedWorkspaceId?: string | null
   onSelectProject?: (workspace: AgentWorkspace) => void
 }
 
-export function ProjectSwitcher({ variant = 'button', onSelectProject }: ProjectSwitcherProps): React.ReactElement {
+export function ProjectSwitcher({ variant = 'button', selectedWorkspaceId, onSelectProject }: ProjectSwitcherProps): React.ReactElement {
   const { t } = useT('nav')
   const { t: tConv } = useT('conversation')
   const [workspaces, setWorkspaces] = useAtom(agentWorkspacesAtom)
@@ -75,9 +76,14 @@ export function ProjectSwitcher({ variant = 'button', onSelectProject }: Project
   const createInputRef = React.useRef<HTMLInputElement>(null)
   const createInFlightRef = React.useRef(false)
 
-  const currentWorkspace = workspaces.find((w) => w.id === currentWorkspaceId) ?? workspaces[0] ?? null
-
   const nativeProjects = Boolean(window.__TAURI_FORMAL__?.bindProjectDirectory)
+  const effectiveWorkspaceId = variant === 'composer' && selectedWorkspaceId !== undefined ? selectedWorkspaceId : currentWorkspaceId
+  const currentWorkspace = variant === 'composer'
+    ? (workspaces.find((w) => w.id === effectiveWorkspaceId && (!nativeProjects || Boolean(w.projectOrigin))) ?? null)
+    : (workspaces.find((w) => w.id === effectiveWorkspaceId) ?? workspaces[0] ?? null)
+  const selectableWorkspaces = variant === 'composer' && nativeProjects
+    ? workspaces.filter((w) => Boolean(w.projectOrigin))
+    : workspaces
   const showOverview = (ws: AgentWorkspace): void => {
     setActiveView('project')
     if (variant === 'list') setExpanded(prev => new Set([...prev, ws.id]))
@@ -235,13 +241,13 @@ export function ProjectSwitcher({ variant = 'button', onSelectProject }: Project
         >
           {/* 项目列表 */}
           <div className="py-1 max-h-[360px] overflow-y-auto scrollbar-thin">
-            {workspaces.length === 0 && !creating && (
+            {selectableWorkspaces.length === 0 && !creating && (
               <div className="px-3 py-4 text-xs text-muted-foreground text-center">
                 {t('projectSwitcher.empty')}
               </div>
             )}
-            {workspaces.map((ws) => {
-              const isActive = ws.id === currentWorkspaceId
+            {selectableWorkspaces.map((ws) => {
+              const isActive = ws.id === effectiveWorkspaceId
               return (
                 <Button
                   key={ws.id}

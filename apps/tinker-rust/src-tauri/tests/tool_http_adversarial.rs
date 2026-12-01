@@ -133,6 +133,7 @@ fn run_case(
                 PermissionReply {
                     permission_id: p.permission_id,
                     decision: PermissionDecision::Granted,
+                    approval_hash: None,
                 },
             )
             .unwrap();
@@ -282,6 +283,7 @@ fn child_exits_after_real_read_before_result_commit() {
                 PermissionReply {
                     permission_id: p.permission_id,
                     decision: PermissionDecision::Granted,
+                    approval_hash: None,
                 },
             )
             .unwrap();

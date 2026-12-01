@@ -87,10 +87,11 @@ export function createNativeImageContexts() {
       if (typeof input.sessionId !== 'string') return (await invoke(input)).value
       const sid = input.sessionId
       const referencesDocument = input.nativeDocumentReference !== undefined
-      if (referencesDocument && (model?.capability === 'image' || input.imageEditReferenceId !== undefined)) {
+      const isCoding = input.taskMode === 'coding'
+      if ((referencesDocument || isCoding) && (model?.capability === 'image' || input.imageEditReferenceId !== undefined)) {
         throw invalid('modelCapabilityMismatch')
       }
-      let action = referencesDocument ? undefined : classifyNativeImageSend(input, sessions.get(sid)?.imageId)
+      let action = (referencesDocument || isCoding) ? undefined : classifyNativeImageSend(input, sessions.get(sid)?.imageId)
       if (model) {
         if (!model.enabled || model.capability === 'unsupported') throw invalid('modelUnavailable')
         if (model.capability === 'image') {

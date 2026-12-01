@@ -21,6 +21,8 @@ pub struct Binding {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub document_source: Option<super::document_send::DocumentSource>,
     pub config_revision: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub task_mode: Option<String>,
     pub accepted_at: u64,
     pub parent_run_id: Option<String>,
 }

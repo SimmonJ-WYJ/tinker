@@ -180,6 +180,8 @@ struct State {
     next_round: u8,
     call: Option<ToolCall>,
     ids: std::collections::HashSet<String>,
+    /// 当前编辑调用已展示过的最高修订号；调用结束后清零。
+    last_edit_revision: u32,
 }
 impl ToolRunHeader {
     pub(crate) fn validate(&self) -> Result<(), RunError> {
@@ -228,6 +230,7 @@ impl StoredToolRun {
                 next_round: 0,
                 call: None,
                 ids: Default::default(),
+                last_edit_revision: 0,
             },
         })
     }
@@ -286,27 +289,67 @@ impl StoredToolRun {
                 };
                 state.next_round = round + 1;
             }
-            ToolRecordKind::PermissionRequested { ticket } if state.phase == Phase::Permission => {
+            ToolRecordKind::PermissionRequested { ticket }
+                if state.phase == Phase::Permission
+                    || (state.phase == Phase::Resolved(PermissionDecision::Granted)
+                        && state.last_edit_revision > 0) =>
+            {
+                let is_edit = state
+                    .call
+                    .as_ref()
+                    .is_some_and(|c| c.name == ToolName::WorkspaceEdit);
+                // 外部文件变化后的重新确认只能发生在已批准但尚未开始写入的编辑上。
+                let expected_revision = if state.phase == Phase::Permission {
+                    1
+                } else {
+                    state.last_edit_revision + 1
+                };
+                let revision = ticket.preview.as_ref().map_or(1, |p| p.revision);
+                let preview_ok = match &ticket.preview {
+                    Some(p) => {
+                        is_edit
+                            && p.revision == expected_revision
+                            && p.path == ticket.call.arguments.path
+                            && p.validate().is_ok()
+                    }
+                    None => !is_edit,
+                };
                 if Some(&ticket.call) != state.call.as_ref()
                     || ticket.run_id != s.run_id
                     || ticket.workspace_revision != s.workspace_revision
-                    || ticket.permission_id != format!("p-{}-{}", s.run_id, ticket.call.round)
+                    || !preview_ok
+                    || ticket.permission_id
+                        != permission_id_for(&s.run_id, ticket.call.round, revision)
                     || ticket.permission_id.len() > 80
                     || ticket.expires_at_ms == 0
                 {
                     return Err(RunError::CorruptLog);
+                }
+                if let Some(p) = &ticket.preview {
+                    state.last_edit_revision = p.revision;
                 }
                 s.pending = Some(ticket.clone());
                 s.status = RunStatus::WaitingInput;
                 state.phase = Phase::Waiting;
             }
             ToolRecordKind::PermissionResolved { receipt } if state.phase == Phase::Waiting => {
+                // 批准只对屏幕上展示的差异哈希生效；拒绝等其他决定不携带哈希。
+                let hash_ok = match (
+                    s.pending.as_ref().and_then(|t| t.preview.as_ref()),
+                    receipt.decision,
+                ) {
+                    (Some(p), PermissionDecision::Granted) => {
+                        receipt.approval_hash.as_deref() == Some(p.approval_hash.as_str())
+                    }
+                    _ => receipt.approval_hash.is_none(),
+                };
                 if receipt.sequence != record.sequence
                     || s.pending.as_ref().map(|t| &t.permission_id) != Some(&receipt.permission_id)
                     || matches!(
                         receipt.decision,
                         PermissionDecision::Cancelled | PermissionDecision::Interrupted
                     )
+                    || !hash_ok
                 {
                     return Err(RunError::PermissionConflict);
                 }
@@ -321,10 +364,18 @@ impl StoredToolRun {
                 state.phase = Phase::Executing;
             }
             ToolRecordKind::ToolFinished { result } => {
+                let editing = state
+                    .call
+                    .as_ref()
+                    .is_some_and(|c| c.name == ToolName::WorkspaceEdit);
                 let expected = match state.phase {
                     Phase::Executing => None,
                     Phase::Resolved(PermissionDecision::Denied) => Some(ToolOutcome::Denied),
                     Phase::Resolved(PermissionDecision::Expired) => Some(ToolOutcome::Expired),
+                    // 编辑在准备阶段被拒绝，或已批准但外部变化使其不再适用：只能是未写入的失败。
+                    Phase::Permission | Phase::Resolved(PermissionDecision::Granted) if editing => {
+                        Some(ToolOutcome::Failed)
+                    }
                     _ => return Err(RunError::CorruptLog),
                 };
                 result.validate()?;
@@ -339,6 +390,7 @@ impl StoredToolRun {
                     result: result.clone(),
                 });
                 state.call = None;
+                state.last_edit_revision = 0;
                 state.phase = Phase::Ready;
                 s.current_round = None;
             }

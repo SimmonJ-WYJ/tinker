@@ -134,3 +134,51 @@ test('atomic snapshot rejects a foreign permission session without writes or not
     expect(writes).toBe(0)
   } finally { unsubscribers.forEach(unsubscribe => unsubscribe()) }
 })
+
+test('reconcileToolSnapshot accepts revised diff permission ids (-r2, -r3)', () => {
+  const revised = permission('p-r-0-r2')
+  const snapshot = {
+    type: 'tool_run_snapshot' as const,
+    sdkMessages: [message('r', 'r-assistant-0')],
+    activeText: '',
+    pendingPermissions: [revised],
+  }
+  const next = reconcileToolSnapshot(
+    { messages: [], permissions: [permission('p-r-0')], activities: [], content: '' },
+    'r',
+    snapshot,
+  )
+  expect(next.permissions.map(p => p.requestId)).toEqual(['p-r-0-r2'])
+  expect(next.newPermissions?.map(p => p.requestId)).toEqual(['p-r-0-r2'])
+})
+
+test('coding taskMode never misclassifies image wording and rejects image-capability models', async () => {
+  const { createNativeImageContexts } = await import('./images.ts')
+  const contexts = createNativeImageContexts()
+  const sent: Record<string, unknown>[] = []
+  await contexts.send(
+    {
+      sessionId: 's',
+      taskMode: 'coding',
+      userMessage: 'Edit notes.txt to generate a poster image caption line',
+    },
+    async (payload) => {
+      sent.push(payload)
+      return { value: null }
+    },
+    code => new Error(code),
+    () => {},
+    { modelId: 'owned-text', label: 'Owned Text', enabled: true, capability: 'text' },
+  )
+  expect(sent).toHaveLength(1)
+  expect(sent[0]?.nativeImageAction).toBeUndefined()
+  await expect(
+    contexts.send(
+      { sessionId: 's', taskMode: 'coding', userMessage: 'Edit notes.txt' },
+      async () => ({ value: null }),
+      code => new Error(code),
+      () => {},
+      { modelId: 'picture', label: 'Picture', enabled: true, capability: 'image' },
+    ),
+  ).rejects.toThrow('modelCapabilityMismatch')
+})

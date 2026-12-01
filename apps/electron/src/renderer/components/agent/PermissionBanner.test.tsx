@@ -147,3 +147,75 @@ it('failed permission acknowledgement retains the request and reports the transl
     expect(screen.getByText('workspace_read')).toBeTruthy()
   } finally {window.electronAPI=previous;error.mockRestore()}
 })
+
+describe('fileDiff 差异确认与哈希绑定', () => {
+  it('renders project, file, diff lines and stale notice; sends approvalHash only on allow', async () => {
+    const { fireEvent, waitFor } = await import('@testing-library/react')
+    const { mock } = await import('bun:test')
+    const previous = window.electronAPI
+    const respond = mock(async () => {})
+    const { createDesktopApi } = await import('../../../preload/api.ts')
+    window.electronAPI = {
+      ...createDesktopApi({
+        invoke: async () => undefined as never,
+        readSync: <T,>() => undefined as T,
+        subscribe: () => () => {},
+        getPathForFile: () => '',
+      }),
+      respondPermission: respond,
+    }
+    try {
+      const diffPreview: ToolPreview = {
+        kind: 'fileDiff',
+        projectName: 'Project Alpha',
+        path: 'notes.txt',
+        diff: '--- a/notes.txt\n+++ b/notes.txt\n@@ -1,2 +1,2 @@\n-status = draft\n+status = approved\n',
+        additions: 1,
+        deletions: 1,
+        approvalHash: 'a'.repeat(64),
+        revision: 2,
+        staleNotice: true,
+      }
+      const { unmount } = setup({
+        sessionId: 'edit-allow',
+        requestId: 'p-r1-1-r2',
+        toolName: 'workspace_edit',
+        toolPreview: diffPreview,
+        descriptionI18n: { key: 'banner.description.projectFileEdit', params: { project: 'Project Alpha', path: 'notes.txt' } },
+      })
+      expect(screen.getByRole('alert')).toBeInTheDocument()
+      expect(screen.getByText('Project Alpha')).toBeInTheDocument()
+      expect(screen.getByText('notes.txt')).toBeInTheDocument()
+      expect(screen.getByText('+1 -1')).toBeInTheDocument()
+      expect(screen.getByText('-status = draft')).toBeInTheDocument()
+      expect(screen.getByText('+status = approved')).toBeInTheDocument()
+      fireEvent.click(screen.getByRole('button', { name: /^Allow/ }))
+      await waitFor(() => expect(respond).toHaveBeenCalledTimes(1))
+      expect(respond).toHaveBeenCalledWith({
+        requestId: 'p-r1-1-r2',
+        behavior: 'allow',
+        alwaysAllow: false,
+        approvalHash: 'a'.repeat(64),
+      })
+      unmount()
+
+      respond.mockClear()
+      setup({
+        sessionId: 'edit-deny',
+        requestId: 'p-r2-1',
+        toolName: 'workspace_edit',
+        toolPreview: { ...diffPreview, revision: 1, staleNotice: false },
+      })
+      expect(screen.queryByRole('alert')).toBeNull()
+      fireEvent.click(screen.getByRole('option', { name: /Deny/ }))
+      await waitFor(() => expect(respond).toHaveBeenCalledTimes(1))
+      expect(respond).toHaveBeenCalledWith({
+        requestId: 'p-r2-1',
+        behavior: 'deny',
+        alwaysAllow: false,
+      })
+    } finally {
+      window.electronAPI = previous
+    }
+  })
+})

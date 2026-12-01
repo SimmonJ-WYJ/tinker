@@ -216,3 +216,41 @@ test('同一项目的改图与文字行在语言切换后仍指向各自会话',
     window.electronAPI = api
   }
 })
+
+test('composer ProjectSwitcher honors selectedWorkspaceId and filters native entries to projects', async () => {
+  const marker = window.__TAURI_FORMAL__
+  try {
+    window.__TAURI_FORMAL__ = { hydrated() {}, bindProjectDirectory: async () => false }
+    const store = createStore()
+    const defaultWs: AgentWorkspace = { id: 'default', slug: 'default', name: 'Local Mock', createdAt: 0, updatedAt: 0 }
+    const alpha: AgentWorkspace = { ...workspace('proj-a', 'Alpha'), projectOrigin: 'native' }
+    const beta: AgentWorkspace = { ...workspace('proj-b', 'Beta'), projectOrigin: 'native' }
+    store.set(agentWorkspacesAtom, [defaultWs, alpha, beta])
+    store.set(currentAgentWorkspaceIdAtom, 'proj-b')
+    const picked = mock(() => {})
+
+    const { rerender } = render(
+      <Provider store={store}>
+        <ProjectSwitcher variant="composer" selectedWorkspaceId={null} onSelectProject={picked} />
+      </Provider>,
+    )
+    const trigger = screen.getByRole('button', { name: 'Choose a project' })
+    expect(trigger).toBeInTheDocument()
+    fireEvent.click(trigger)
+    expect(screen.queryByRole('button', { name: 'Default project' })).toBeNull()
+    expect(await screen.findByRole('button', { name: 'Alpha' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Beta' })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Alpha' }))
+    expect(picked).toHaveBeenCalledWith(alpha)
+
+    rerender(
+      <Provider store={store}>
+        <ProjectSwitcher variant="composer" selectedWorkspaceId="proj-b" onSelectProject={picked} />
+      </Provider>,
+    )
+    expect(screen.getByRole('button', { name: 'Beta' })).toBeInTheDocument()
+  } finally {
+    cleanup()
+    window.__TAURI_FORMAL__ = marker
+  }
+})

@@ -25,7 +25,9 @@ export const clearToolRunPermissionsAtom = atom(null, (get,set,identity:{session
   const current=previous.get(identity.sessionId) ?? []
   const chain=get(nativeQueueChainsAtom).get(identity.sessionId)
   const runs=chain && chain.chainId===identity.requestId && chain.executions.length ? chain.executions : [identity.requestId]
-  const owned=new Set(runs.flatMap(run=>Array.from({length:4},(_,round)=>`p-${run}-${round}`)))
+  const owned=new Set(
+    runs.flatMap(run=>Array.from({length:4},(_,round)=>[`p-${run}-${round}`,`p-${run}-${round}-r2`,`p-${run}-${round}-r3`]).flat()),
+  )
   const next=identity.requestId ? current.filter(p=>!owned.has(p.requestId)) : []
   if (next.length!==current.length) set(allPendingPermissionRequestsAtom,new Map(previous).set(identity.sessionId,next))
 })

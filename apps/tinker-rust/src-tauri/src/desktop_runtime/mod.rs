@@ -1,5 +1,6 @@
 //! 正式会话服务；stdio与Tauri共同调用，秘密仅由可信宿主注入。
 pub mod availability;
+mod coding;
 mod document_send;
 mod execution;
 pub(crate) use document_send::DocumentSource;
@@ -248,6 +249,7 @@ impl DesktopRuntime {
             }
         }
         let mut stores = BTreeMap::new();
+        let tools_capable = !inner.tools.is_empty() || inner.managed;
         for session_id in inner.sessions.keys() {
             let mut run_store = RunStore::open(inner.journal.root.join(session_id))?;
             if let Some(proofs) = inner.redirects.get(session_id) {
@@ -261,7 +263,7 @@ impl DesktopRuntime {
                     .bindings
                     .get(session_id)
                     .ok_or(DesktopError("corruptJournal"))?,
-                !inner.tools.is_empty(),
+                tools_capable,
             )?;
             stores.insert(session_id.clone(), run_store);
         }
@@ -269,7 +271,7 @@ impl DesktopRuntime {
         for (session_id, run_store) in stores {
             inner.controllers.insert(
                 session_id,
-                if inner.tools.is_empty() {
+                if !tools_capable {
                     RunController::from_store(run_store)?
                 } else {
                     RunController::from_store_with_tools(run_store)?
@@ -466,16 +468,17 @@ impl Inner {
             }
             next += 1;
         };
+        let tools_capable = !self.tools.is_empty() || self.managed;
         let path = self.journal.root.join(&session_id);
         store::directory(&path)?;
         let run_store = RunStore::open(&path)?;
-        execution::validate_store(&run_store, &[], !self.tools.is_empty())?;
+        execution::validate_store(&run_store, &[], tools_capable)?;
         // 确认runs-v1目录项及session目录项，失败时不可发布session或启动provider。
         sync(&path.join("runs-v1/context-v2"))?;
         sync(&path.join("runs-v1"))?;
         sync(&path)?;
         sync(&self.journal.root)?;
-        let controller = if self.tools.is_empty() {
+        let controller = if !tools_capable {
             RunController::from_store(run_store)?
         } else {
             RunController::from_store_with_tools(run_store)?

@@ -49,6 +49,12 @@ impl ChatHttpProvider {
                     if let Some(c) = call {
                         self.check_tool_secret(&c.call_id)?;
                         self.check_tool_secret(&c.arguments.path)?;
+                        for text in [&c.arguments.old_string, &c.arguments.new_string]
+                            .into_iter()
+                            .flatten()
+                        {
+                            self.check_tool_secret(text)?;
+                        }
                     }
                 }
                 TranscriptMessage::Tool { result } => self.validate_tool_result(result)?,
@@ -152,6 +158,12 @@ impl ChatHttpProvider {
             self.check_tool_secret(&raw.arguments)?;
             let call = ToolCall::from_provider(0, raw.clone())?;
             self.check_tool_secret(&call.arguments.path)?;
+            for text in [&call.arguments.old_string, &call.arguments.new_string]
+                .into_iter()
+                .flatten()
+            {
+                self.check_tool_secret(text)?;
+            }
         }
         secret.finish(emit)?;
         Ok(output)

@@ -218,3 +218,7 @@ impl Drop for FormalHost {
 #[cfg(test)]
 #[path = "credentialed_host_tests.rs"]
 mod credentialed_tests;
+
+#[cfg(all(test, target_os = "macos", feature = "formal-preview"))]
+#[path = "coding_host_tests.rs"]
+mod coding_host_tests;

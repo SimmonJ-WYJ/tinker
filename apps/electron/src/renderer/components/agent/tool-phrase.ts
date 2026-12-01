@@ -46,8 +46,9 @@ export function getToolPhrase(toolName: string, input: Record<string, unknown>, 
   const T = (key: string, vars?: Record<string, unknown>) => tx(`tool.label.${key}`, vars)
 
   switch (toolName) {
-    case 'Read': {
-      const fp = input.file_path ?? input.filePath
+    case 'Read':
+    case 'workspace_read': {
+      const fp = input.file_path ?? input.filePath ?? input.path
       if (typeof fp === 'string') {
         const name = filename(fp)
         const offset = typeof input.offset === 'number' ? input.offset : undefined
@@ -63,11 +64,12 @@ export function getToolPhrase(toolName: string, input: Record<string, unknown>, 
       return phrase(T('readFile'))
     }
 
-    case 'Edit': {
-      const fp = input.file_path ?? input.filePath
+    case 'Edit':
+    case 'workspace_edit': {
+      const fp = input.file_path ?? input.filePath ?? input.path
       const hasName = typeof fp === 'string'
       const name = hasName ? filename(fp as string) : ''
-      const diff = computeDiffStats('Edit', input)
+      const diff = computeDiffStats(toolName, input)
       if (hasName && diff) {
         const parts: string[] = []
         if (diff.additions > 0) parts.push(`+${diff.additions}`)

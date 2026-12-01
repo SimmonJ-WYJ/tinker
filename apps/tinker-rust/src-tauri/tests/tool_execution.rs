@@ -123,6 +123,7 @@ fn grant_is_idempotent_and_denial_never_executes() {
         let reply = PermissionReply {
             permission_id: pending.permission_id,
             decision,
+            approval_hash: None,
         };
         let receipt = c.respond_permission("r1", reply.clone()).unwrap();
         assert_eq!(receipt, c.respond_permission("r1", reply).unwrap());
@@ -150,7 +151,8 @@ fn cancelled_wait_never_executes_and_restart_does_not_resume() {
             "r1",
             PermissionReply {
                 permission_id: pending.permission_id,
-                decision: PermissionDecision::Granted
+                decision: PermissionDecision::Granted,
+                approval_hash: None,
             }
         )
         .is_err());
@@ -205,6 +207,7 @@ fn receipt_replay_survives_a_new_run() {
     let reply = PermissionReply {
         permission_id: p.permission_id,
         decision: PermissionDecision::Denied,
+        approval_hash: None,
     };
     let receipt = c.respond_permission("r1", reply.clone()).unwrap();
     wait(&c, RunStatus::Completed);
@@ -247,7 +250,8 @@ fn corrupt_storage_stops_activation_and_blocks_controller() {
             "r1",
             PermissionReply {
                 permission_id: p.permission_id,
-                decision: PermissionDecision::Granted
+                decision: PermissionDecision::Granted,
+                approval_hash: None,
             }
         )
         .is_err());
@@ -325,6 +329,7 @@ fn cancel_ack_waits_for_entered_bounded_executor() {
         PermissionReply {
             permission_id: p.permission_id,
             decision: PermissionDecision::Granted,
+            approval_hash: None,
         },
     )
     .unwrap();
@@ -471,6 +476,7 @@ fn rejected_result_never_enters_journal_or_snapshot() {
         PermissionReply {
             permission_id: p.permission_id,
             decision: PermissionDecision::Granted,
+            approval_hash: None,
         },
     )
     .unwrap();
@@ -537,7 +543,8 @@ fn duplicate_send_and_wrong_permissions_cannot_activate() {
                 id,
                 PermissionReply {
                     permission_id: permission.into(),
-                    decision: PermissionDecision::Granted
+                    decision: PermissionDecision::Granted,
+                    approval_hash: None,
                 }
             )
             .is_err());

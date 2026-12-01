@@ -12,11 +12,16 @@ use crate::{
     run_context::RunContext,
     run_provider::RunProvider,
     run_types::RunError,
+    tool_types::{ToolContext, ToolResult, ToolRoundOutput, ToolSpec},
 };
-use serde_json::Value;
+use serde_json::{json, Value};
 use std::{
     collections::BTreeMap,
-    sync::{atomic::AtomicBool, Arc, Mutex},
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc, Mutex,
+    },
+    time::Duration,
 };
 pub(crate) type Known = Arc<Mutex<BTreeMap<String, Arc<Secret>>>>;
 pub(crate) fn remember(known: &Known, reference: String, secret: Arc<Secret>) -> Result<()> {
@@ -188,43 +193,16 @@ impl Provider {
     fn check(&self, v: &Value) -> std::result::Result<(), RunError> {
         guard(v, &self.known).map_err(|_| RunError::HttpConfig)
     }
-}
-impl RunProvider for Provider {
-    fn validate_tool_metadata(&self, v: &Value) -> std::result::Result<(), RunError> {
-        self.check(v)
-    }
-    fn validate_tool_output(&self, s: &str) -> std::result::Result<(), RunError> {
-        self.check(&Value::String(s.into()))
-    }
-    fn execute(
+
+    fn build_http_provider(
         &self,
-        input: &str,
         cancelled: &AtomicBool,
-        emit: &mut dyn FnMut(&str) -> std::result::Result<(), RunError>,
-    ) -> std::result::Result<(), RunError> {
-        self.execute_context(&RunContext::single(input), cancelled, emit)
-    }
-    fn execute_context(
-        &self,
-        context: &RunContext,
-        cancelled: &AtomicBool,
-        emit: &mut dyn FnMut(&str) -> std::result::Result<(), RunError>,
-    ) -> std::result::Result<(), RunError> {
-        use std::sync::atomic::Ordering;
-        if cancelled.load(Ordering::Acquire) {
-            return Ok(());
-        }
-        for m in context.messages() {
-            self.check(&Value::String(m.content.clone()))?;
-        }
+    ) -> std::result::Result<ChatHttpProvider, RunError> {
         let prepared =
             super::endpoint::prepare(&self.policy, &self.revision.channel.base_url, || {
                 cancelled.load(Ordering::Acquire)
             })
             .map_err(|_| RunError::HttpConfig)?;
-        if cancelled.load(Ordering::Acquire) {
-            return Ok(());
-        }
         let suffix = match self.revision.channel.protocol {
             HttpProtocol::OpenaiChat => "chat/completions",
             HttpProtocol::AnthropicMessages => "messages",
@@ -240,12 +218,94 @@ impl RunProvider for Provider {
             prepared.pins,
         )?
         .with_protocol(self.revision.channel.protocol, self.effort.as_deref())?;
+        Ok(ChatHttpProvider::new(config))
+    }
+}
+impl RunProvider for Provider {
+    fn validate_tool_metadata(&self, v: &Value) -> std::result::Result<(), RunError> {
+        self.check(v)
+    }
+    fn validate_tool_context(
+        &self,
+        context: &ToolContext,
+        tools: &[ToolSpec],
+    ) -> std::result::Result<(), RunError> {
+        if self.revision.channel.protocol != HttpProtocol::OpenaiChat {
+            return Err(RunError::ToolUnsupported);
+        }
+        context.validate()?;
+        self.check(&serde_json::to_value(context).map_err(|_| RunError::HttpConfig)?)?;
+        self.check(&serde_json::to_value(tools).map_err(|_| RunError::HttpConfig)?)
+    }
+    fn validate_tool_output(&self, s: &str) -> std::result::Result<(), RunError> {
+        self.check(&Value::String(s.into()))
+    }
+    fn validate_tool_result(&self, result: &ToolResult) -> std::result::Result<(), RunError> {
+        self.check(&serde_json::to_value(result).map_err(|_| RunError::HttpConfig)?)
+    }
+    fn execute_tool_round(
+        &self,
+        context: &ToolContext,
+        tools: &[ToolSpec],
+        cancelled: &AtomicBool,
+        remaining: Duration,
+        emit: &mut dyn FnMut(&str) -> std::result::Result<(), RunError>,
+    ) -> std::result::Result<ToolRoundOutput, RunError> {
+        if self.revision.channel.protocol != HttpProtocol::OpenaiChat {
+            return Err(RunError::ToolUnsupported);
+        }
+        if cancelled.load(Ordering::Acquire) {
+            return Ok(ToolRoundOutput::Stop);
+        }
+        self.validate_tool_context(context, tools)?;
+        let http = self.build_http_provider(cancelled)?;
+        if cancelled.load(Ordering::Acquire) {
+            return Ok(ToolRoundOutput::Stop);
+        }
         let mut output = KnownOutput {
             known: self.known.clone(),
             pending: String::new(),
         };
-        ChatHttpProvider::new(config)
-            .execute_context(context, cancelled, &mut |text| output.push(text, emit))?;
+        let round = http.execute_tool_round(context, tools, cancelled, remaining, &mut |text| {
+            output.push(text, emit)
+        })?;
+        if !cancelled.load(Ordering::Acquire) {
+            output.finish(emit)?;
+        }
+        if let ToolRoundOutput::ToolCall(ref call) = round {
+            self.check(&json!([&call.id, &call.name, &call.arguments]))?;
+        }
+        Ok(round)
+    }
+    fn execute(
+        &self,
+        input: &str,
+        cancelled: &AtomicBool,
+        emit: &mut dyn FnMut(&str) -> std::result::Result<(), RunError>,
+    ) -> std::result::Result<(), RunError> {
+        self.execute_context(&RunContext::single(input), cancelled, emit)
+    }
+    fn execute_context(
+        &self,
+        context: &RunContext,
+        cancelled: &AtomicBool,
+        emit: &mut dyn FnMut(&str) -> std::result::Result<(), RunError>,
+    ) -> std::result::Result<(), RunError> {
+        if cancelled.load(Ordering::Acquire) {
+            return Ok(());
+        }
+        for m in context.messages() {
+            self.check(&Value::String(m.content.clone()))?;
+        }
+        let http = self.build_http_provider(cancelled)?;
+        if cancelled.load(Ordering::Acquire) {
+            return Ok(());
+        }
+        let mut output = KnownOutput {
+            known: self.known.clone(),
+            pending: String::new(),
+        };
+        http.execute_context(context, cancelled, &mut |text| output.push(text, emit))?;
         if !cancelled.load(Ordering::Acquire) {
             output.finish(emit)?;
         }

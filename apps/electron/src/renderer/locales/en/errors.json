@@ -115,6 +115,12 @@
     "recoveryRequired": "A durable operation could not be confirmed. Reopen the preview to inspect recovered state.",
     "storageLimit": "The bounded channel or credential capacity has been reached. No history was removed.",
     "storeIo": "The configuration could not be saved. Your unsaved replacement remains in this form.",
-    "catalogUnavailable": "The model catalog could not be validated. No model turn was executed."
+    "catalogUnavailable": "The model catalog could not be validated. No model turn was executed.",
+    "projectDirectoryUnavailable": "Choose and bind a readable local folder for this project first.",
+    "toolUnsupported": "The selected channel protocol or entry does not support Coding file tools.",
+    "toolArguments": "The proposed file path or edit arguments were invalid and blocked before execution.",
+    "toolLimit": "The file or generated diff exceeded the preview safety limit and was not written.",
+    "toolFailed": "The project file operation failed; no partial edits were written.",
+    "runTimeout": "The operation timed out before confirmation completed; no changes were written."
   }
 }

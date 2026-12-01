@@ -116,7 +116,7 @@ export function computeDiffStats(
   toolName: string,
   input: Record<string, unknown>
 ): { additions: number; deletions: number } | null {
-  if (toolName !== 'Edit') {
+  if (toolName !== 'Edit' && toolName !== 'workspace_edit') {
     return null
   }
 

@@ -32,6 +32,7 @@ export interface Bootstrap {
   nativeTaskLifecycle?: boolean
   nativeProjectTaskStatuses?: boolean
   nativeProjectBinding?: boolean
+  nativeProjectCoding?: boolean
   nativeSessionImport?: boolean
   nativeImageFiles?: boolean
   nativeImages?: boolean

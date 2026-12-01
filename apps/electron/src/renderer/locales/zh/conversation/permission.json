@@ -38,7 +38,9 @@
     "needConfirm": "需要确认",
     "dangerousNeedConfirm": "危险操作需要确认",
     "keyboardHintEnter": "Enter 允许",
-    "alwaysAllowSession": "本次会话总是允许"
+    "alwaysAllowSession": "本次会话总是允许",
+    "fileChangedReconfirm": "文件在确认前已被外部修改，未写入磁盘。请重新核对更新后的差异后再确认。",
+    "projectLabel": "项目"
   },
   "choiceCard": {
     "keyboardHint": {

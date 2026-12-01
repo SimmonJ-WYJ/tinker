@@ -136,6 +136,7 @@ mod tests {
                     },
                     accepted_at: 300,
                     config_revision: "r1".into(),
+                    task_mode: None,
                     parent_run_id: None,
                 },
             })

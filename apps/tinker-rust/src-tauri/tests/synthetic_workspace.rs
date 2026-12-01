@@ -16,9 +16,7 @@ fn reads_are_repeatable_bounded_and_only_manifest_keys() {
         round: 0,
         call_id: "read1".into(),
         name: ToolName::WorkspaceRead,
-        arguments: ToolArguments {
-            path: "notes/intro.txt".into(),
-        },
+        arguments: ToolArguments::path_only("notes/intro.txt"),
     };
     let first = workspace.execute(&call, &AtomicBool::new(false)).unwrap();
     assert!(first.content.contains("synthetic"));
@@ -54,9 +52,7 @@ fn tampering_is_rejected_and_renaming_does_not_reopen_paths() {
         round: 0,
         call_id: "c1".into(),
         name: ToolName::WorkspaceRead,
-        arguments: ToolArguments {
-            path: "notes/intro.txt".into(),
-        },
+        arguments: ToolArguments::path_only("notes/intro.txt"),
     };
     let expected = w.execute(&call, &AtomicBool::new(false)).unwrap();
     let moved = path.with_extension("old");

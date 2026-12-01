@@ -52,9 +52,7 @@ fn call(round: u8) -> ToolCall {
         } else {
             ToolName::WorkspaceRead
         },
-        arguments: ToolArguments {
-            path: "a.txt".into(),
-        },
+        arguments: ToolArguments::path_only("a.txt"),
     }
 }
 fn pending(s: &RunStore, r: &mut StoredToolRun, round: u8) {
@@ -88,6 +86,7 @@ fn pending(s: &RunStore, r: &mut StoredToolRun, round: u8) {
                 call: call(round),
                 workspace_revision: r.header.workspace_revision.clone(),
                 expires_at_ms: 123,
+                preview: None,
             },
         },
     );
@@ -101,6 +100,7 @@ fn resolve(s: &RunStore, r: &mut StoredToolRun, decision: PermissionDecision) {
                 permission_id: r.snapshot.pending.as_ref().unwrap().permission_id.clone(),
                 decision,
                 sequence: r.snapshot.sequence + 1,
+                approval_hash: None,
             },
         },
     );
@@ -214,6 +214,7 @@ fn tool_journal_invalid_transitions_leave_committed_state() {
             permission_id: "p-one-0".into(),
             decision: PermissionDecision::Denied,
             sequence: r.snapshot.sequence + 1,
+            approval_hash: None,
         },
     };
     let before = r.snapshot.clone();

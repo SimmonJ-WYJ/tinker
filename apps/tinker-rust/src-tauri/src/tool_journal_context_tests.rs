@@ -323,6 +323,7 @@ fn tool_journal_permission_binding_rejects_mismatched_facts() {
         call: call(0),
         workspace_revision: r.header.workspace_revision.clone(),
         expires_at_ms: 123,
+        preview: None,
     };
     for field in 0..4 {
         let mut ticket = valid.clone();

@@ -481,6 +481,46 @@ pub(crate) trait ProjectCatalog {
             Ok(out)
         })
     }
+    fn bound_project_directory(
+        &self,
+        id: &str,
+    ) -> Result<crate::project_workspace::BoundProjectDirectory> {
+        self.edit_projects_mode(false, |records, target| {
+            let record = records
+                .iter()
+                .skip(1)
+                .find(|w| w.workspace.id == id && w.workspace.project_origin.is_some())
+                .ok_or(DesktopError("workspaceNotFound"))?;
+            let binding = record
+                .binding
+                .as_ref()
+                .ok_or(DesktopError("projectDirectoryUnavailable"))?;
+            let selected = (binding.device, binding.inode);
+            if directory_identity(&binding.path)? != selected {
+                return Err(DesktopError("projectDirectoryUnavailable"));
+            }
+            let root_identity = directory_identity(target)?;
+            for (tree, forbidden) in [(target, selected), (binding.path.as_path(), root_identity)] {
+                for ancestor in tree.ancestors() {
+                    if directory_identity(ancestor)? == forbidden {
+                        return Err(DesktopError("projectDirectoryUnavailable"));
+                    }
+                }
+            }
+            let project_name = record
+                .local_name
+                .as_ref()
+                .unwrap_or(&record.workspace.name)
+                .clone();
+            Ok(crate::project_workspace::BoundProjectDirectory {
+                workspace_id: record.workspace.id.clone(),
+                project_name,
+                path: binding.path.clone(),
+                device: binding.device,
+                inode: binding.inode,
+            })
+        })
+    }
 }
 
 impl ProjectCatalog for FormalPlatform {

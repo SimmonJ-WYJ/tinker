@@ -161,13 +161,30 @@ pub(super) fn messages(context: &ToolContext) -> Result<Vec<serde_json::Value>, 
     })).collect()
 }
 pub(super) fn schemas(tools: &[ToolSpec]) -> Result<Vec<serde_json::Value>, RunError> {
-    if tools.len() != 2
-        || tools[0].name != ToolName::WorkspaceList
-        || tools[1].name != ToolName::WorkspaceRead
-    {
+    // 只接受固定目录：只读两件套，或再加一个需要用户确认差异的编辑工具。
+    let names: Vec<_> = tools.iter().map(|t| &t.name).collect();
+    let fixed = [&ToolName::WorkspaceList, &ToolName::WorkspaceRead];
+    let with_edit = [
+        &ToolName::WorkspaceList,
+        &ToolName::WorkspaceRead,
+        &ToolName::WorkspaceEdit,
+    ];
+    if names != fixed && names != with_edit {
         return Err(RunError::ToolUnsupported);
     }
-    Ok(tools.iter().map(|tool|serde_json::json!({"type":"function","function":{"name":tool.name,"description":tool.description,"strict":true,"parameters":{"type":"object","properties":{"path":{"type":"string"}},"required":["path"],"additionalProperties":false}}})).collect())
+    Ok(tools.iter().map(|tool| {
+        let (properties, required) = match tool.name {
+            ToolName::WorkspaceEdit => (
+                serde_json::json!({"path":{"type":"string"},"old_string":{"type":"string"},"new_string":{"type":"string"}}),
+                serde_json::json!(["path", "old_string", "new_string"]),
+            ),
+            _ => (
+                serde_json::json!({"path":{"type":"string"}}),
+                serde_json::json!(["path"]),
+            ),
+        };
+        serde_json::json!({"type":"function","function":{"name":tool.name,"description":tool.description,"strict":true,"parameters":{"type":"object","properties":properties,"required":required,"additionalProperties":false}}})
+    }).collect())
 }
 #[cfg(test)]
 mod tests {

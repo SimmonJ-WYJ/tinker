@@ -9,27 +9,38 @@ struct Response {
     request_id: String,
     behavior: String,
     always_allow: bool,
+    #[serde(default)]
+    approval_hash: Option<String>,
 }
 impl Actor {
+    fn register_owner(&mut self, id: String, owner: &(String, String)) -> Result<()> {
+        if self
+            .permission_owners
+            .get(&id)
+            .is_some_and(|old| old != owner)
+        {
+            return Err(DesktopError("invalidReply"));
+        }
+        self.permission_owners.insert(id, owner.clone());
+        Ok(())
+    }
     pub fn register_permissions(&mut self, turn: &Value) -> Result<()> {
         let sid = turn["sessionId"]
             .as_str()
             .ok_or(DesktopError("invalidReply"))?;
         let run = turn["runId"].as_str().ok_or(DesktopError("invalidReply"))?;
+        let owner = (sid.to_owned(), run.to_owned());
+        if let Some(id) = turn["toolState"]["pending"]["permissionId"].as_str() {
+            self.register_owner(id.to_owned(), &owner)?;
+        }
         if let Some(messages) = turn["toolState"]["transcript"]["messages"].as_array() {
             for m in messages {
                 if m["kind"] == "assistant" && !m["call"].is_null() {
                     let round = m["round"].as_u64().ok_or(DesktopError("invalidReply"))?;
-                    let id = format!("p-{run}-{round}");
-                    let owner = (sid.to_owned(), run.to_owned());
-                    if self
-                        .permission_owners
-                        .get(&id)
-                        .is_some_and(|old| old != &owner)
-                    {
-                        return Err(DesktopError("invalidReply"));
+                    for rev in 1..=crate::tool_types::MAX_EDIT_REVISIONS {
+                        let id = crate::tool_types::permission_id_for(run, round as u8, rev);
+                        self.register_owner(id, &owner)?;
                     }
-                    self.permission_owners.insert(id, owner);
                 }
             }
         }
@@ -99,7 +110,11 @@ impl Actor {
             return Err(DesktopError("unsupported"));
         }
         let (sid, run) = self.permission_owner(&response.request_id)?;
-        self.core("chat.permissionRespond",json!({"sessionId":sid,"runId":run,"permissionId":response.request_id,"behavior":response.behavior,"alwaysAllow":false}))?;
+        let mut payload = json!({"sessionId":sid,"runId":run,"permissionId":response.request_id,"behavior":response.behavior,"alwaysAllow":false});
+        if let Some(hash) = response.approval_hash {
+            payload["approvalHash"] = json!(hash);
+        }
+        self.core("chat.permissionRespond", payload)?;
         self.poll();
         Ok(Value::Null)
     }

@@ -62,9 +62,9 @@ pub(super) fn selection(save: bool) -> Option<Option<PathBuf>> {
     Some(path)
 }
 
-// 文件夹选择器独立于图片选择器。QA 仅允许固定的合成 Electron 目录，拒绝链接。
+// 文件夹选择器独立于图片选择器。QA 仅允许固定的合成目录，拒绝链接。
 pub(super) static SESSION_FOLDER: Mutex<Option<bool>> = Mutex::new(None);
-pub(super) static PROJECT_FOLDER: Mutex<Option<bool>> = Mutex::new(None);
+static PROJECT_FOLDER: Mutex<Option<Option<&'static str>>> = Mutex::new(None);
 
 pub(super) fn arm_folder(state: &Mutex<Option<bool>>, value: &Value) -> Result<Value, String> {
     let pick = match value.as_str() {
@@ -77,6 +77,24 @@ pub(super) fn arm_folder(state: &Mutex<Option<bool>>, value: &Value) -> Result<V
         return Err("Previous QA folder choice was not consumed".into());
     }
     *next = Some(pick);
+    Ok(json!(true))
+}
+
+pub(super) fn arm_project_folder(value: &Value) -> Result<Value, String> {
+    let leaf = match value.as_str() {
+        Some("cancel") => None,
+        Some("fixture") => Some("qa-project-folder"),
+        Some("fixture-a") => Some("qa-project-folder-a"),
+        Some("fixture-b") => Some("qa-project-folder-b"),
+        _ => return Err("Unknown QA project folder choice".into()),
+    };
+    let mut next = PROJECT_FOLDER
+        .lock()
+        .map_err(|_| "QA folder picker unavailable")?;
+    if next.is_some() {
+        return Err("Previous QA folder choice was not consumed".into());
+    }
+    *next = Some(leaf);
     Ok(json!(true))
 }
 
@@ -98,7 +116,18 @@ pub(super) fn session_folder() -> Option<Option<PathBuf>> {
 }
 
 pub(super) fn project_folder() -> Option<Option<PathBuf>> {
-    folder_selection(&PROJECT_FOLDER, "qa-project-folder")
+    match PROJECT_FOLDER.lock() {
+        Err(_) => Some(None),
+        Ok(mut pending) => {
+            let leaf = pending.take()?;
+            Some(leaf.and_then(|name| {
+                super::directory().ok().and_then(|root| {
+                    let folder = root.join(name);
+                    folder.symlink_metadata().ok()?.is_dir().then_some(folder)
+                })
+            }))
+        }
+    }
 }
 
 // 文档面板只用固定测试叶文件名；正式应用不能消费这组选择。

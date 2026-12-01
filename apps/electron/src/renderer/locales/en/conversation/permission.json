@@ -38,7 +38,9 @@
     "needConfirm": "Confirmation needed",
     "dangerousNeedConfirm": "Dangerous action — confirmation needed",
     "keyboardHintEnter": "Enter to allow",
-    "alwaysAllowSession": "Always allow this session"
+    "alwaysAllowSession": "Always allow this session",
+    "fileChangedReconfirm": "This file changed on disk before confirmation. Review the updated diff before allowing.",
+    "projectLabel": "Project"
   },
   "choiceCard": {
     "keyboardHint": {

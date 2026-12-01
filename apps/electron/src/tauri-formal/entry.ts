@@ -34,6 +34,12 @@ const credentialErrors: Partial<Record<string, keyof typeof import('../renderer/
  invalidEndpoint:'invalidEndpoint',invalidChannel:'invalidChannel',invalidCredential:'invalidCredential',invalidQaCredential:'invalidCredential',unsupportedProvider:'unsupported',unsupportedEffort:'unsupportedEffort',
  revisionConflict:'revisionConflict',mutationConflict:'revisionConflict',channelConflict:'revisionConflict',channelNotFound:'modelUnavailable',
  mutationPending:'mutationPending',stageUncertain:'stageUncertain',stageConflict:'stageUncertain',stageExpired:'stageUncertain',stageMissing:'stageUncertain',stageMismatch:'stageUncertain',
+ projectDirectoryUnavailable:'projectDirectoryUnavailable',
+ toolUnsupported:'toolUnsupported',
+ toolArguments:'toolArguments',
+ toolLimit:'toolLimit',
+ toolFailed:'toolFailed',
+ runTimeout:'runTimeout',
  recoveryRequired:'recoveryRequired',storageLimit:'storageLimit',stageLimit:'storageLimit',helperLimit:'storageLimit',storeIo:'storeIo',catalogUnavailable:'catalogUnavailable',resolverUnavailable:'catalogUnavailable',
 }
 const translate = (code: string): string => {
@@ -71,6 +77,7 @@ try {
       if (typeof value !== 'boolean') throw new Error('invalidReply')
       return value
     } : undefined,
+    nativeProjectCoding: transport.bootstrap.nativeProjectCoding === true,
     importSessions: transport.bootstrap.nativeSessionImport ? createSessionImporter(transport.command) : undefined,
     imageFiles: transport.bootstrap.nativeImageFiles
       ? createNativeImageFiles(transport.command, path => imageAssets ? imageAssets.thumbnail(path) : window.electronAPI.readAttachment(path))

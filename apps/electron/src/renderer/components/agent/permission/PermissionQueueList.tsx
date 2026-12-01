@@ -40,6 +40,8 @@ function summarize(request: PermissionRequest): string {
       return preview.command
     case 'file':
       return preview.meta ? `${preview.path} · ${preview.meta}` : preview.path
+    case 'fileDiff':
+      return `${preview.projectName} · ${preview.path}`
     case 'pattern':
       return preview.path ? `${preview.pattern} (${preview.path})` : preview.pattern
     case 'redacted':

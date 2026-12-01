@@ -48,7 +48,9 @@ export function ReadResultRenderer({ result, isError, input }: ReadResultRendere
     ? input.file_path
     : typeof input.filePath === 'string'
       ? (input.filePath as string)
-      : ''
+      : typeof input.path === 'string'
+        ? input.path
+        : ''
 
   const language = inferLanguageFromPath(filePath)
   const startLine = typeof input.offset === 'number' ? input.offset : 1

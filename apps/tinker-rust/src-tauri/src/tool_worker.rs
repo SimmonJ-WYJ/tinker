@@ -98,80 +98,116 @@ pub(crate) fn run(
         if !tools.iter().any(|t| t.name == call.name) {
             return Err(RunError::ToolUnsupported);
         }
-        let deadline = (Instant::now() + permission_timeout).min(active(&inner)?.deadline);
-        active_mut(&mut inner)?.permission_deadline = Some(deadline);
-        let ticket = PermissionTicket {
-            permission_id: format!("p-{id}-{round}"),
-            run_id: id.into(),
-            call: call.clone(),
-            workspace_revision: executor.workspace_revision().into(),
-            expires_at_ms: (SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .map_err(|_| RunError::ToolFailed)?
-                + deadline.saturating_duration_since(Instant::now()))
-            .as_millis()
-            .try_into()
-            .map_err(|_| RunError::ToolFailed)?,
-        };
-        append(&mut inner, ToolRecordKind::PermissionRequested { ticket })?;
-        loop {
-            check(&inner, id, token)?;
-            if active(&inner)?.run.snapshot.pending.is_none() {
-                break;
-            }
-            if Instant::now() >= deadline {
-                resolve(&mut inner, PermissionDecision::Expired)?;
-                break;
-            }
-            drop(inner);
-            std::thread::sleep(Duration::from_millis(5));
-            inner = state.lock().map_err(|_| RunError::StoreIo)?;
-        }
-        #[cfg(test)]
-        if let Some(gate) = inner.store.granted_gate.clone() {
-            drop(inner);
-            gate.0.wait();
-            gate.1.wait();
-            inner = state.lock().map_err(|_| RunError::StoreIo)?;
-        }
-        check(&inner, id, token)?;
-        let decision = active(&inner)?
-            .run
-            .events
-            .iter()
-            .rev()
-            .find_map(|e| match &e.event {
-                ToolRecordKind::PermissionResolved { receipt } => Some(receipt.decision),
-                _ => None,
-            })
-            .ok_or(RunError::PermissionNotFound)?;
-        let result = if decision == PermissionDecision::Granted {
-            append(
-                &mut inner,
-                ToolRecordKind::ToolStarted {
-                    call_id: call.call_id.clone(),
-                },
-            )?;
-            check(&inner, id, token)?;
-            // 捕获受信任执行器 panic 于锁内，避免锁中毒后的盲执行。
-            std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                executor.execute(&call, token)
-            }))
+        // 编辑在请求授权前先产出完整差异；不满足条件时直接以未写入的失败闭合。
+        let mut preview: Option<EditPreview> = None;
+        let mut early: Option<ToolResult> = None;
+        match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| executor.prepare(&call, 1)))
             .unwrap_or(Err(RunError::ToolFailed))?
+        {
+            ToolPrepared::Ready => {}
+            ToolPrepared::EditPreview(p) => {
+                check_preview(provider, &p, 1)?;
+                preview = Some(p);
+            }
+            ToolPrepared::Rejected(result) => early = Some(result),
+        }
+        let result = if let Some(result) = early {
+            result
         } else {
-            ToolResult {
-                call_id: call.call_id.clone(),
-                outcome: if decision == PermissionDecision::Denied {
-                    ToolOutcome::Denied
-                } else {
-                    ToolOutcome::Expired
-                },
-                content: if decision == PermissionDecision::Denied {
-                    "Permission denied."
-                } else {
-                    "Permission expired."
+            loop {
+                let deadline = (Instant::now() + permission_timeout).min(active(&inner)?.deadline);
+                active_mut(&mut inner)?.permission_deadline = Some(deadline);
+                let revision = preview.as_ref().map_or(1, |p| p.revision);
+                let ticket = PermissionTicket {
+                    permission_id: permission_id_for(id, round, revision),
+                    run_id: id.into(),
+                    call: call.clone(),
+                    workspace_revision: executor.workspace_revision().into(),
+                    expires_at_ms: (SystemTime::now()
+                        .duration_since(UNIX_EPOCH)
+                        .map_err(|_| RunError::ToolFailed)?
+                        + deadline.saturating_duration_since(Instant::now()))
+                    .as_millis()
+                    .try_into()
+                    .map_err(|_| RunError::ToolFailed)?,
+                    preview: preview.clone().map(Box::new),
+                };
+                let expected_permission_id = ticket.permission_id.clone();
+                append(&mut inner, ToolRecordKind::PermissionRequested { ticket })?;
+                loop {
+                    check(&inner, id, token)?;
+                    if active(&inner)?.run.snapshot.pending.is_none() {
+                        break;
+                    }
+                    if Instant::now() >= deadline {
+                        resolve(&mut inner, PermissionDecision::Expired, None)?;
+                        break;
+                    }
+                    drop(inner);
+                    std::thread::sleep(Duration::from_millis(5));
+                    inner = state.lock().map_err(|_| RunError::StoreIo)?;
                 }
-                .into(),
+                #[cfg(test)]
+                if let Some(gate) = inner.store.granted_gate.clone() {
+                    drop(inner);
+                    gate.0.wait();
+                    gate.1.wait();
+                    inner = state.lock().map_err(|_| RunError::StoreIo)?;
+                }
+                check(&inner, id, token)?;
+                let decision = active(&inner)?
+                    .run
+                    .events
+                    .iter()
+                    .rev()
+                    .find_map(|e| match &e.event {
+                        ToolRecordKind::PermissionResolved { receipt }
+                            if receipt.permission_id == expected_permission_id =>
+                        {
+                            Some(receipt.decision)
+                        }
+                        _ => None,
+                    })
+                    .ok_or(RunError::PermissionNotFound)?;
+                if decision != PermissionDecision::Granted {
+                    break ToolResult {
+                        call_id: call.call_id.clone(),
+                        outcome: if decision == PermissionDecision::Denied {
+                            ToolOutcome::Denied
+                        } else {
+                            ToolOutcome::Expired
+                        },
+                        content: if decision == PermissionDecision::Denied {
+                            "Permission denied."
+                        } else {
+                            "Permission expired."
+                        }
+                        .into(),
+                    };
+                }
+                // 捕获受信任执行器 panic 于锁内，避免锁中毒后的盲执行。
+                // ToolStarted 由执行器在任何持久副作用之前提交；文件已变化时不会提交。
+                let call_id = call.call_id.clone();
+                let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    executor.execute_checked(&call, preview.as_ref(), token, &mut || {
+                        check(&inner, id, token)?;
+                        append(
+                            &mut inner,
+                            ToolRecordKind::ToolStarted {
+                                call_id: call_id.clone(),
+                            },
+                        )?;
+                        check(&inner, id, token)
+                    })
+                }))
+                .unwrap_or(Err(RunError::ToolFailed))?;
+                match outcome {
+                    ToolExecOutcome::Finished(result) => break result,
+                    ToolExecOutcome::NeedsReapproval(next) => {
+                        check_preview(provider, &next, revision + 1)?;
+                        preview = Some(next);
+                    }
+                }
             }
         };
         check(&inner, id, token)?;
@@ -209,6 +245,22 @@ pub(crate) fn run(
         context.validate()?;
     }
     Err(RunError::ToolLimit)
+}
+/// 差异进入日志与界面前先过一次密钥守卫，并核对修订序号连续。
+fn check_preview(
+    provider: &dyn RunProvider,
+    preview: &EditPreview,
+    revision: u32,
+) -> Result<(), RunError> {
+    preview.validate()?;
+    if preview.revision != revision {
+        return Err(RunError::ToolFailed);
+    }
+    let value = serde_json::to_value(preview).map_err(|_| RunError::ToolFailed)?;
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        provider.validate_tool_metadata(&value)
+    }))
+    .unwrap_or(Err(RunError::ToolFailed))
 }
 fn check(inner: &Inner, id: &str, token: &AtomicBool) -> Result<(), RunError> {
     let a = active(inner)?;

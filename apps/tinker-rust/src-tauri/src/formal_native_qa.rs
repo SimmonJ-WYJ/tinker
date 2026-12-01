@@ -218,9 +218,7 @@ pub fn start(window: tauri::WebviewWindow) {
                 "arm-session-folder" => {
                     picker::arm_folder(&picker::SESSION_FOLDER, &command["choice"])
                 }
-                "arm-project-folder" => {
-                    picker::arm_folder(&picker::PROJECT_FOLDER, &command["choice"])
-                }
+                "arm-project-folder" => picker::arm_project_folder(&command["choice"]),
                 "menu-quit" => support::menu_quit(&window),
                 "eval" => evaluate(&window, command["script"].as_str().unwrap_or("").into()),
                 "snapshot" => snapshot(&window, dir.join(format!("snapshot-{sequence}.png"))),

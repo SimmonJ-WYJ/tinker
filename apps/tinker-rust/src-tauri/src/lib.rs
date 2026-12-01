@@ -62,6 +62,7 @@ pub mod formal_documents;
 pub mod formal_images;
 
 mod picked_image;
+pub mod project_workspace;
 
 pub mod electron_import;
 

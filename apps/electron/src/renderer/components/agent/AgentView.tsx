@@ -1814,7 +1814,7 @@ export function AgentView({ sessionId }: { sessionId: string }): React.ReactElem
                   <ProjectDocuments key={JSON.stringify([currentWorkspaceId, sessionId])} workspaceId={currentWorkspaceId}
                     onCite={source => setDocumentDraft({ source, sessionId, workspaceId: currentWorkspaceId })} />}
                 <TaskModeSelector value={taskMode} onChange={setTaskMode} disabled={streaming || !messagesLoaded} locked={modeLocked} />
-                {taskMode === 'coding' && <PermissionModeSelector sessionId={sessionId} />}
+                {taskMode === 'coding' && !window.__TAURI_FORMAL__?.nativeProjectCoding && <PermissionModeSelector sessionId={sessionId} />}
                 {/* <FeishuNotifyToggle sessionId={sessionId} /> */}
               </div>
 
@@ -1828,7 +1828,7 @@ export function AgentView({ sessionId }: { sessionId: string }): React.ReactElem
                   reasoning={isHome && !selectedImageModel ? reasoningForModel : undefined}
                 />
                 {!isHome && !selectedImageModel && <ConversationReasoningSelector reasoning={reasoningForModel} />}
-                {taskMode === 'coding' && <ContextUsageBadge
+                {taskMode === 'coding' && !window.__TAURI_FORMAL__?.nativeProjectCoding && <ContextUsageBadge
                   key={sessionId}
                   sessionId={sessionId}
                   candidates={contextCandidates(persistedSDKMessages)}
@@ -1873,7 +1873,7 @@ export function AgentView({ sessionId }: { sessionId: string }): React.ReactElem
             </div>
           </div>
           {isHome && <div className="coding-project-row" data-open={taskMode === 'coding'} aria-hidden={taskMode !== 'coding'}>
-            <div><ProjectSwitcher variant="composer" onSelectProject={(workspace) => {
+            <div><ProjectSwitcher variant="composer" selectedWorkspaceId={currentWorkspaceId} onSelectProject={(workspace) => {
               if (workspace.id === currentWorkspaceId) return
               void (async () => {
                 const meta = await window.electronAPI.createAgentSession(undefined, agentChannelId || undefined, workspace.id)
