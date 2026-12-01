@@ -459,6 +459,7 @@ function TabBarInner({
             <TabBarItem
               key={tab.id}
               id={tab.id}
+              sessionId={tab.sessionId}
               type={tab.type}
               title={tab.type === 'agent' ? displayTitle(tab.title) : tab.title}
               isActive={tab.id === activeTabId}

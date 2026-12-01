@@ -266,3 +266,30 @@ test('restore translates fixed provider errors only in error fields and failed t
   ])
   t.dispose()
 })
+
+test('会话导出只携带当前代与所选会话 ID，系统面板不受普通命令期限影响', async () => {
+  const { bridge, calls } = fixture()
+  const original = bridge.request
+  let result: unknown = true
+  bridge.request = async <T>(request: Record<string, unknown>): Promise<T> => {
+    const reply = await original<Record<string, unknown>>(request)
+    if (request.command === 'bootstrap') return { ...reply, nativeSessionTranscriptExport: true } as T
+    if (request.command === 'exportSessionTranscript') {
+      await new Promise(resolve => setTimeout(resolve, 15))
+      return { value: result } as T
+    }
+    return reply as T
+  }
+  const transport = await createFormalTransport(bridge, code => code, { commandTimeoutMs: 2 })
+  const exportSession = transport.exportSessionTranscript
+  expect(exportSession).toBeFunction()
+  expect(await exportSession!('selected-session')).toBe(true)
+  result = false
+  expect(await exportSession!('selected-session')).toBe(false)
+  result = '/private/unexpected-path'
+  await expect(exportSession!('selected-session')).rejects.toThrow()
+  expect(calls.slice(1)).toEqual(Array(3).fill({
+    command: 'exportSessionTranscript', generation: 'document-1', sessionId: 'selected-session',
+  }))
+  expect((await createFormalTransport(fixture().bridge, code => code)).exportSessionTranscript).toBeUndefined()
+})

@@ -42,15 +42,17 @@ fn snippet(text: &str, needle: &str) -> Option<(String, usize, usize)> {
     ))
 }
 
+pub(super) fn normal_assistant_blocks(message: &Value) -> bool {
+    message["type"] == "assistant"
+        && message["error"].is_null()
+        && message["message"]["content"]
+            .as_array()
+            .is_some_and(|blocks| !blocks.is_empty())
+}
+
 /// 原 UI 在已有正常正文/工具块的回合中只显示末尾错误标签，不展示错误消息的隐藏正文。
 pub(super) fn turn_hit(needle: &str, messages: &[Value]) -> Option<Value> {
-    let has_normal_blocks = messages.iter().any(|m| {
-        m["type"] == "assistant"
-            && m["error"].is_null()
-            && m["message"]["content"]
-                .as_array()
-                .is_some_and(|blocks| !blocks.is_empty())
-    });
+    let has_normal_blocks = messages.iter().any(normal_assistant_blocks);
     messages
         .iter()
         .filter(|m| !has_normal_blocks || m["error"].is_null())

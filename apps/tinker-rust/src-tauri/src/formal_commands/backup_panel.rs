@@ -14,11 +14,7 @@ use crate::{
 };
 use serde::Deserialize;
 use serde_json::{json, Value};
-use std::{
-    fs::File,
-    os::unix::fs::MetadataExt,
-    path::{Path, PathBuf},
-};
+use std::{fs::File, path::PathBuf};
 #[cfg(feature = "formal-native-qa")]
 use tauri::Manager;
 use tauri::{Runtime, WebviewWindow};
@@ -119,15 +115,6 @@ fn choose<R: Runtime>(
     };
     file_sheet::choose(window, kind, move |path| selected(path, save, excluded))
 }
-fn identity(root: &Path) -> HostResult<(u64, u64)> {
-    let meta = root
-        .symlink_metadata()
-        .map_err(|_| DesktopError("invalidRoot"))?;
-    if !meta.is_dir() {
-        return Err(DesktopError("invalidRoot"));
-    }
-    Ok((meta.dev(), meta.ino()))
-}
 pub(super) async fn run<R: Runtime>(
     window: WebviewWindow<R>,
     state: FormalState,
@@ -154,7 +141,7 @@ pub(super) async fn run<R: Runtime>(
                 else {
                     return Err(DesktopError("invalidReply").into());
                 };
-                let excluded = identity(&destination)?;
+                let excluded = file_sheet::directory_identity(&destination)?;
                 let Some(selection) = choose(&window, save, excluded)? else {
                     return Ok(json!({"value": if save {json!(false)} else {Value::Null}}));
                 };
@@ -238,7 +225,7 @@ mod tests {
         let output = dir.join("output");
         fs::create_dir_all(&managed).unwrap();
         fs::create_dir(&output).unwrap();
-        let excluded = identity(&managed).unwrap();
+        let excluded = file_sheet::directory_identity(&managed).unwrap();
         let leaf = "备份 1.tinkerproject";
         let managed_file = managed.join(leaf);
         fs::write(&managed_file, b"protected").unwrap();

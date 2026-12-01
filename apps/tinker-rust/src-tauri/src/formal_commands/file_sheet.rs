@@ -7,6 +7,16 @@ use objc2_foundation::{NSArray, NSString};
 use std::{path::PathBuf, sync::mpsc};
 use tauri::{Runtime, WebviewWindow};
 
+pub(super) fn directory_identity(root: &std::path::Path) -> Result<(u64, u64)> {
+    use std::os::unix::fs::MetadataExt;
+    let meta = root
+        .symlink_metadata()
+        .map_err(|_| DesktopError("invalidRoot"))?;
+    if !meta.is_dir() {
+        return Err(DesktopError("invalidRoot"));
+    }
+    Ok((meta.dev(), meta.ino()))
+}
 pub(super) enum Panel {
     Open(&'static [&'static str]),
     Save {

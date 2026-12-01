@@ -145,7 +145,10 @@ pub(crate) fn image_panel_selection(save: bool) -> Option<Option<PathBuf>> {
     picker::selection(save)
 }
 pub(crate) fn backup_panel_selection() -> Option<Option<PathBuf>> {
-    picker::backup_selection()
+    picker::save_selection(&picker::BACKUP_FILE, "qa-project.tinkerproject")
+}
+pub(crate) fn transcript_panel_selection() -> Option<Option<PathBuf>> {
+    picker::save_selection(&picker::TRANSCRIPT_FILE, "qa-conversation.md")
 }
 pub(crate) fn document_panel_selection() -> Option<Option<PathBuf>> {
     picker::document_selection()
@@ -212,6 +215,9 @@ pub fn start(window: tauri::WebviewWindow) {
                 "activate-owned-window" => foreground(&window, true),
                 "foreground-state" => foreground(&window, false),
                 "image-picker-consumed" => picker::consumed(),
+                "arm-transcript-picker" => {
+                    picker::arm_folder(&picker::TRANSCRIPT_FILE, &command["choice"])
+                }
                 "arm-backup-picker" => picker::arm_folder(&picker::BACKUP_FILE, &command["choice"]),
                 "arm-document-picker" => picker::arm_document(&command["choice"]),
                 "arm-image-picker" => picker::arm(&command["choice"]),
