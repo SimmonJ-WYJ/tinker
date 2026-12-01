@@ -1,7 +1,7 @@
 //! 在已验证的不可变项目快照内按行查找，不获取文件系统或模型权限。
 use super::{
-    export_portable, DesktopError, DocumentSearchHit, DocumentSearchResult, Result, TrustedRoot,
-    MAX_SEARCH_QUERY_BYTES,
+    export_portable, DesktopError, DocumentSearchHit, DocumentSearchResult, DocumentSummary,
+    Result, TrustedRoot, MAX_EXCERPT_BYTES, MAX_EXCERPT_LINES, MAX_SEARCH_QUERY_BYTES,
 };
 
 const MAX_HITS: usize = 50;
@@ -31,26 +31,83 @@ pub fn search(root: &TrustedRoot, workspace: &str, query: &str) -> Result<Docume
             .as_deref()
             .unwrap_or_else(|| std::slice::from_ref(&doc.line_count));
         for (index, &count) in pages.iter().enumerate() {
-            for (line_number, line) in lines.by_ref().take(count).enumerate() {
-                let Some(offset) = lowercase(line).find(&query) else {
-                    continue;
-                };
-                if result.hits.len() == MAX_HITS {
-                    result.truncated = true;
-                    return Ok(result);
+            let page = doc.page_line_counts.as_ref().map(|_| index + 1);
+            let page_lines: Vec<_> = lines.by_ref().take(count).collect();
+            let mut first_line = 1;
+            for paragraph in page_lines.split(|line| line.trim().is_empty()) {
+                if !paragraph.is_empty() {
+                    collect_paragraph_hits(paragraph, first_line, &doc, page, &query, &mut result);
+                    if result.truncated {
+                        return Ok(result);
+                    }
                 }
-                result.hits.push(DocumentSearchHit {
-                    document_id: doc.document_id.clone(),
-                    filename: doc.filename.clone(),
-                    page: doc.page_line_counts.as_ref().map(|_| index + 1),
-                    start_line: line_number + 1,
-                    end_line: line_number + 1,
-                    snippet: snippet(line, offset),
-                });
+                first_line += paragraph.len() + 1;
             }
         }
     }
     Ok(result)
+}
+
+fn collect_paragraph_hits(
+    lines: &[&str],
+    first_line: usize,
+    doc: &DocumentSummary,
+    page: Option<usize>,
+    query: &str,
+    result: &mut DocumentSearchResult,
+) {
+    // 按段折叠一次，记录每行在匹配文本中的起点；原文仍用于打开与引用。
+    let mut folded = String::new();
+    let mut starts = Vec::with_capacity(lines.len());
+    for line in lines {
+        if !folded.is_empty() {
+            folded.push(' ');
+        }
+        starts.push(folded.len());
+        folded.extend(line.trim().chars().flat_map(char::to_lowercase));
+    }
+
+    let mut cursor = 0;
+    while let Some(relative) = folded[cursor..].find(query) {
+        let offset = cursor + relative;
+        let start = starts.partition_point(|&pos| pos <= offset) - 1;
+        let end = starts.partition_point(|&pos| pos < offset + query.len()) - 1;
+        let span = &lines[start..=end];
+        if span.len() <= MAX_EXCERPT_LINES
+            && span.iter().map(|line| line.len()).sum::<usize>() + span.len() - 1
+                <= MAX_EXCERPT_BYTES
+        {
+            if result.hits.len() == MAX_HITS {
+                result.truncated = true;
+                return;
+            }
+            let match_offset = offset - starts[start];
+            let preview = if start == end {
+                let line = lines[start];
+                snippet(line, line.len() - line.trim_start().len() + match_offset)
+            } else {
+                let joined = span
+                    .iter()
+                    .map(|line| line.trim())
+                    .collect::<Vec<_>>()
+                    .join(" ");
+                snippet(&joined, match_offset)
+            };
+            result.hits.push(DocumentSearchHit {
+                document_id: doc.document_id.clone(),
+                filename: doc.filename.clone(),
+                page,
+                start_line: first_line + start,
+                end_line: first_line + end,
+                snippet: preview,
+            });
+        }
+        // 每个起始行只返回一次，但后续行可独立匹配同一段中的重叠短语。
+        let Some(&next_line) = starts.get(start + 1) else {
+            break;
+        };
+        cursor = next_line;
+    }
 }
 
 fn lowercase(text: &str) -> String {

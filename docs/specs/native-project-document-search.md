@@ -1,6 +1,6 @@
 # Find and cite a passage across project documents in the native workbench
 
-Implemented in the opt-in native workbench. The default Electron client continues to use its existing entry point.
+This document records the original single-line milestone. The current preview also supports [phrases across wrapped lines](native-wrapped-passages.md). Implemented in the opt-in native workbench. The default Electron client continues to use its existing entry point.
 
 ## User workflow
 
