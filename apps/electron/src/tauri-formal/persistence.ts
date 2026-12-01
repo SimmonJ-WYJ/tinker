@@ -9,6 +9,7 @@ import { createLifecycle } from './lifecycle.ts'
 import { i18n } from '../renderer/lib/i18n.ts'
 
 export interface FormalLifecycleMarker {
+  searchSessionMessages?: FormalTransport['searchSessionMessages']
   exportSessionTranscript?(sessionId: string): Promise<boolean>
   prepareRevision?(input: { sessionId: string; upToMessageUuid: string }): Promise<{
     session: AgentSessionMeta & Required<Pick<AgentSessionMeta, 'nativeRevisionRoute'>>

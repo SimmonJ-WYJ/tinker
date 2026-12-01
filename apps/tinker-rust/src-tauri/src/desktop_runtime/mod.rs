@@ -289,9 +289,7 @@ impl DesktopRuntime {
             .lock()
             .map_err(|_| DesktopError("runtimeUnavailable"))?;
         inner.session(session_id)?;
-        if inner.require_import_seed(session_id).is_err() {
-            return Ok(0);
-        }
+        inner.require_import_seed(session_id)?;
         Ok(inner.bindings.get(session_id).map_or(0, Vec::len)
             + inner.imported.get(session_id).map_or(0, import::Seed::len))
     }

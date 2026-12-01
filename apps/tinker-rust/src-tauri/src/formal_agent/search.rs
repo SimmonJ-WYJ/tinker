@@ -3,7 +3,7 @@ use super::{actor::Actor, projection, queue_projection, search_text, Reply};
 use crate::desktop_runtime::protocol::{DesktopError, Result};
 use serde_json::{json, Value};
 use std::{
-    collections::{BTreeMap, VecDeque},
+    collections::{BTreeMap, BTreeSet, VecDeque},
     time::{Duration, Instant},
 };
 
@@ -24,6 +24,7 @@ pub(super) struct Search {
     sessions: VecDeque<String>,
     current: Option<Cursor>,
     hits: BTreeMap<String, Value>,
+    skipped: BTreeSet<String>,
     deadline: Instant,
 }
 
@@ -33,6 +34,9 @@ fn recent_sessions(actor: &Actor) -> Result<Vec<Value>> {
     Ok(sessions)
 }
 impl Actor {
+    fn read_for_search(&self, method: &str, params: Value) -> Result<Value> {
+        self.core_with_errors(method, params, search_read_error)
+    }
     pub(super) fn cancel_search(&mut self, code: &'static str) {
         if let Some(search) = self.search.take() {
             let _ = search.reply.send(Err(DesktopError(code)));
@@ -44,7 +48,7 @@ impl Actor {
         }
         self.cancel_search("staleGeneration");
         if query.encode_utf16().take(2).count() < 2 {
-            return Ok(Some(json!({"value":[]})));
+            return Ok(Some(json!({"value":[], "skippedSessions":0})));
         }
         if query.len() > 4096 {
             return Err(DesktopError("inputTooLarge"));
@@ -59,6 +63,7 @@ impl Actor {
             sessions,
             current: None,
             hits: BTreeMap::new(),
+            skipped: BTreeSet::new(),
             deadline: Instant::now() + SEARCH_BUDGET,
         });
         Ok(None)
@@ -70,7 +75,9 @@ impl Actor {
         match search.step(self) {
             Ok(None) => self.search = Some(search),
             result => {
-                let _ = search.reply.send(result.map(|v| json!({"value":v})));
+                let _ = search.reply.send(
+                    result.map(|v| json!({"value":v,"skippedSessions":search.skipped.len()})),
+                );
             }
         }
     }
@@ -84,9 +91,33 @@ fn id(value: &Value) -> Result<String> {
 fn items(value: &Value) -> Result<&Vec<Value>> {
     value.as_array().ok_or(DesktopError("invalidReply"))
 }
+// 这三种会话读取保留明确的持久化错误。普通命令继续使用原来的公开错误码。
+fn search_read_error(code: &str) -> DesktopError {
+    match code {
+        "corruptLog" => DesktopError("corruptLog"),
+        "corruptImport" => DesktopError("corruptImport"),
+        "runLimitExceeded" => DesktopError("historyLimit"),
+        "unsupportedVersion" => DesktopError("unsupportedVersion"),
+        _ => super::actor::core_error(code),
+    }
+}
+
+fn skippable(error: DesktopError) -> bool {
+    matches!(
+        error.0,
+        "corruptImport"
+            | "corruptLog"
+            | "corruptImages"
+            | "unsupportedVersion"
+            | "historyLimit"
+            | "storageLimit"
+    )
+}
+
 impl Search {
     pub(super) fn forget(&mut self, id: &str) {
         self.hits.remove(id);
+        self.skipped.remove(id);
         if self.sessions.front().is_some_and(|sid| sid == id) {
             self.current = None;
         }
@@ -116,23 +147,33 @@ impl Search {
             return Ok(Some(out));
         };
         match self.session_step(actor, &sid) {
-            Ok(true) | Err(DesktopError("sessionNotFound")) => {
-                self.current = None;
-                self.sessions.pop_front();
+            Ok(false) => return Ok(None),
+            Ok(true) | Err(DesktopError("sessionNotFound")) => {}
+            // 只跳过本会话的种子、日志、图片索引或单页上限。根目录、锁和 I/O 错误仍然终止查询。
+            Err(error) if skippable(error) => {
+                self.skipped.insert(sid);
             }
             Err(err) => return Err(err),
-            Ok(false) => {}
         }
+        self.current = None;
+        self.sessions.pop_front();
         Ok(None)
     }
     fn session_step(&mut self, actor: &Actor, sid: &str) -> Result<bool> {
         if self.current.is_none() {
             let mut cursor = Cursor {
                 extent: actor.runtime.history_extent(sid)?,
+                // 回复前也要能打开图文会话。索引只读一次，后续按条匹配，不读 PNG。
+                image_turns: actor
+                    .images
+                    .as_ref()
+                    .map(|images| images.store.history(sid))
+                    .transpose()?
+                    .map(Vec::into_iter),
                 ..Default::default()
             };
             if actor.queueing {
-                let list = actor.core("chat.listChains", json!({"sessionId":sid}))?;
+                let list = actor.read_for_search("chat.listChains", json!({"sessionId":sid}))?;
                 cursor.chains = items(&list["chains"])?
                     .iter()
                     .map(|c| id(&c["chainId"]))
@@ -143,7 +184,8 @@ impl Search {
         }
         let cursor = self.current.as_mut().expect("已设置当前游标");
         if let Some(chain) = cursor.chains.pop_front() {
-            let state = actor.core("chat.queueState", json!({"sessionId":sid,"chainId":chain}))?;
+            let state = actor
+                .read_for_search("chat.queueState", json!({"sessionId":sid,"chainId":chain}))?;
             cursor.owners.insert(chain.clone(), chain.clone());
             for message in items(&state["messages"])? {
                 if let Some(request) = message["requestId"].as_str() {
@@ -157,27 +199,21 @@ impl Search {
             }
             return Ok(false);
         }
-        if cursor.after as usize >= cursor.extent {
-            // 分批匹配原生图像会话中的用户正文，绝不读取 PNG 或搜索工具参数。
-            if let Some(images) = &actor.images {
-                if cursor.image_turns.is_none() {
-                    cursor.image_turns = Some(images.store.history(sid)?.into_iter());
+        if cursor.after >= cursor.extent as u64 {
+            if let Some(turn) = cursor.image_turns.as_mut().and_then(Iterator::next) {
+                let user = super::image_projection::user_message(sid, &turn);
+                if let Some(hit) = search_text::hit(&self.query, &user) {
+                    self.hits.insert(sid.to_owned(), hit);
+                    return Ok(true);
                 }
-                if let Some(turn) = cursor.image_turns.as_mut().and_then(Iterator::next) {
-                    let user = super::image_projection::user_message(sid, &turn);
-                    if let Some(hit) = search_text::hit(&self.query, &user) {
-                        self.hits.insert(sid.to_owned(), hit);
-                        return Ok(true);
-                    }
-                    return Ok(false);
-                }
+                return Ok(false);
             }
             if let Some(hit) = cursor.queued_hit.take() {
                 self.hits.insert(sid.to_owned(), hit);
             }
             return Ok(true);
         }
-        let page = actor.core(
+        let page = actor.read_for_search(
             "sessions.historyV2",
             json!({"sessionId":sid,"after":cursor.after,"limit":1}),
         )?;
@@ -202,5 +238,16 @@ impl Search {
             .filter(|next| *next > cursor.after)
             .ok_or(DesktopError("invalidReply"))?;
         Ok(false)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn queue_page_limit_is_partial_but_transport_failure_is_not() {
+        assert!(skippable(search_read_error("pageLimit")));
+        assert!(skippable(search_read_error("unsupportedVersion")));
+        assert!(!skippable(search_read_error("storeIo")));
     }
 }

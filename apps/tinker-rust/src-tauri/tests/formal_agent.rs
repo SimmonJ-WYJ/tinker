@@ -1049,6 +1049,186 @@ fn search_returns_navigable_unicode_text_after_stop_and_reopen_without_provider_
 }
 
 #[test]
+fn partial_history_search_keeps_exact_healthy_hits_after_reopen_without_writes_or_requests() {
+    use sha2::{Digest, Sha256};
+    use std::{
+        collections::BTreeMap,
+        fs,
+        path::{Path, PathBuf},
+    };
+
+    fn files(path: &Path, out: &mut BTreeMap<PathBuf, Vec<u8>>) {
+        for entry in fs::read_dir(path).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                files(&path, out);
+            } else {
+                out.insert(path.clone(), fs::read(&path).unwrap());
+            }
+        }
+    }
+    let (root, mut host) = setup();
+    let generation = bootstrap(&host);
+    let healthy = create(&host, &generation);
+    send(
+        &host,
+        &generation,
+        &healthy,
+        "good-turn",
+        "Synthetic orchard",
+    )
+    .wait(Duration::from_secs(10))
+    .unwrap();
+    let search = |host: &FormalHost, generation: &str, query: &str| {
+        call(
+            host,
+            json!({"command":"invoke","generation":generation,
+            "channel":"agent:search-messages","args":[query]}),
+        )
+    };
+    let normal = search(&host, &generation, "orchard");
+    assert_eq!(normal["value"].as_array().unwrap().len(), 1);
+    let image = create(&host, &generation);
+    send(&host, &generation, &image, "mixed-turn", "Another orchard")
+        .wait(Duration::from_secs(10))
+        .unwrap();
+    invoke(
+        &host,
+        &generation,
+        "agent:send-message",
+        json!([{
+            "sessionId":image, "channelId":"local-mock", "modelId":"local-mock-a",
+            "requestId":"image-turn", "userMessage":"Synthetic image", "nativeImageAction":"generate"
+        }]),
+    );
+    host.shutdown().unwrap();
+    drop(host);
+    let imported = {
+        use tinker_rust_foundation::{desktop_runtime::DesktopRuntime, formal_mock::OwnedMock};
+        let mock = OwnedMock::start().unwrap();
+        let runtime = DesktopRuntime::open(root.path(), mock.profiles().unwrap()).unwrap();
+        let source = serde_json::from_value(json!({
+            "sourceSessionId":"synthetic-import", "title":"Imported", "createdAt":1,"updatedAt":2,
+            "archived":false,"pinned":false,"attachments":[], "messages":[{"id":"m1","role":"user",
+            "text":"Imported orchard","createdAt":1,"attachmentIds":[]}]
+        }))
+        .unwrap();
+        runtime
+            .import_electron_session(&source, "local-mock", |_| Ok(vec![]))
+            .unwrap()
+            .session_id
+    };
+    let bad_import = root
+        .path()
+        .join("desktop-runtime-v1")
+        .join(imported)
+        .join("imported-session-v1.json");
+    let bad_images = root
+        .path()
+        .join("formal-images-v1")
+        .join(format!("{:x}", Sha256::digest(image.as_bytes())))
+        .join("turns.json");
+    for path in [&bad_import, &bad_images] {
+        assert!(path.is_file(), "{}", path.display());
+        fs::write(path, b"{invalid synthetic history").unwrap();
+    }
+    let mut host =
+        FormalHost::open(&root, HostEnvironment::new("darwin", false, false).unwrap()).unwrap();
+    let generation = bootstrap(&host);
+    let mut before = BTreeMap::new();
+    files(root.path(), &mut before);
+    let partial = search(&host, &generation, "orchard");
+    assert_eq!(partial["value"], normal["value"]);
+    assert_eq!(partial["skippedSessions"], 2);
+    assert_eq!(
+        search(&host, &generation, "absent"),
+        json!({"value":[],"skippedSessions":2})
+    );
+    assert_eq!(normal["skippedSessions"], 0);
+    let mut after = BTreeMap::new();
+    files(root.path(), &mut after);
+    assert_eq!(before, after);
+    assert!(host.mock_records().is_empty());
+    host.shutdown().unwrap();
+    drop(host);
+    fs::remove_dir_all(root.path()).unwrap();
+}
+
+#[test]
+fn partial_history_search_skips_a_corrupt_native_run_journal() {
+    let (root, mut host) = setup();
+    let generation = bootstrap(&host);
+    let sid = create(&host, &generation);
+    for request in ["first", "second"] {
+        send(
+            &host,
+            &generation,
+            &sid,
+            request,
+            "Local synthetic question",
+        )
+        .wait(Duration::from_secs(10))
+        .unwrap();
+    }
+    // 已完成的第一轮从磁盘重读；共享根和当前轮保持正常。
+    let log = root
+        .path()
+        .join("desktop-runtime-v1")
+        .join(sid)
+        .join("runs-v1/first.jsonl");
+    assert!(log.is_file());
+    std::fs::write(&log, b"bad synthetic log\n").unwrap();
+    let count = host.mock_records().len();
+    let result = call(
+        &host,
+        json!({"command":"invoke","generation":generation,
+        "channel":"agent:search-messages","args":["absent"]}),
+    );
+    assert_eq!(result, json!({"value":[],"skippedSessions":1}));
+    assert_eq!(std::fs::read(&log).unwrap(), b"bad synthetic log\n");
+    // 测试期间已打开的日志目录被移走，搜索必须报告错误，不能重建目录。
+    let context = log.parent().unwrap().join("context-v2");
+    std::fs::rename(&context, context.with_file_name("moved-context")).unwrap();
+    let missing = host
+        .command(
+            "main",
+            json!({"command":"invoke","generation":generation,
+        "channel":"agent:search-messages","args":["absent"]}),
+        )
+        .unwrap()
+        .wait(Duration::from_secs(5));
+    assert!(!context.exists(), "读取不得重建已移走的目录");
+    assert_eq!(missing.unwrap_err().0, "storeIo");
+    assert_eq!(host.mock_records().len(), count);
+    host.shutdown().unwrap();
+    drop(host);
+    std::fs::remove_dir_all(root.path()).unwrap();
+}
+
+#[test]
+fn search_rejects_an_unavailable_shared_image_store() {
+    let (root, mut host) = setup();
+    let generation = bootstrap(&host);
+    create(&host, &generation);
+    let dir = root.path().join("formal-images-v1");
+    std::fs::rename(&dir, root.path().join("unavailable-store")).unwrap();
+    let error = host
+        .command(
+            "main",
+            json!({"command":"invoke","generation":generation,
+        "channel":"agent:search-messages","args":["absent"]}),
+        )
+        .unwrap()
+        .wait(Duration::from_secs(5))
+        .unwrap_err();
+    assert_eq!(error.0, "unsafePath");
+    assert!(host.mock_records().is_empty());
+    host.shutdown().unwrap();
+    drop(host);
+    std::fs::remove_dir_all(root.path()).unwrap();
+}
+
+#[test]
 fn search_limits_to_thirty_recent_sessions_and_one_hit_per_session() {
     let (_root, h) = setup();
     let g = bootstrap(&h);

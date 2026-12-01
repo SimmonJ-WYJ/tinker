@@ -19,7 +19,6 @@ import { agentSessionsAtom, currentAgentSessionIdAtom } from '@/atoms/agent-atom
 import { activeViewAtom } from '@/atoms/active-view'
 import { useOpenSession } from '@/hooks/useOpenSession'
 import { useT } from '@/hooks/useT'
-import type { AgentMessageSearchResult } from '@asci/shared'
 
 interface TitleResult {
   id: string
@@ -108,6 +107,7 @@ export function SearchDialog(): React.ReactElement {
   const [selectedIndex, setSelectedIndex] = React.useState(0)
   const [contentResults, setContentResults] = React.useState<ContentResult[]>([])
   const [contentLoading, setContentLoading] = React.useState(false)
+  const [skippedSessions, setSkippedSessions] = React.useState(0)
   const [contentSearchFailed, setContentSearchFailed] = React.useState(false)
   const inputRef = React.useRef<HTMLInputElement>(null)
   const listRef = React.useRef<HTMLDivElement>(null)
@@ -161,6 +161,7 @@ export function SearchDialog(): React.ReactElement {
 
   React.useEffect(() => {
     setContentSearchFailed(false)
+    setSkippedSessions(0)
     if (!open || !searchQuery || searchQuery.length < 2) {
       setContentResults([])
       setContentLoading(false)
@@ -173,13 +174,16 @@ export function SearchDialog(): React.ReactElement {
 
     const timer = setTimeout(async () => {
       try {
-        const agentResults = await window.electronAPI.searchAgentSessionMessages(searchQuery)
+        const native = window.__TAURI_FORMAL__
+        const { results, skippedSessions } = native?.searchSessionMessages
+          ? await native.searchSessionMessages(searchQuery)
+          : { results: await window.electronAPI.searchAgentSessionMessages(searchQuery), skippedSessions: 0 }
         if (cancelled) return
 
         const titleIds = new Set(titleResults.map((t) => t.id))
 
-        const agentContent: ContentResult[] = (agentResults as AgentMessageSearchResult[])
-          .filter((r) => !titleIds.has(r.sessionId))
+        const agentContent: ContentResult[] = results
+          .filter((r) => native || !titleIds.has(r.sessionId))
           .map((r) => ({
             id: r.sessionId,
             messageId: r.messageId,
@@ -191,6 +195,7 @@ export function SearchDialog(): React.ReactElement {
             archived: r.archived,
           }))
 
+        setSkippedSessions(skippedSessions)
         setContentResults(agentContent)
       } catch (error) {
         if (cancelled) return
@@ -344,14 +349,14 @@ export function SearchDialog(): React.ReactElement {
             </div>
           )}
 
-          {contentSearchFailed && (
+          {query === searchQuery && (contentSearchFailed || skippedSessions > 0) && (
             <div role="status" className="py-4 px-2.5 text-sm text-muted-foreground">
-              {t('searchDialog.contentUnavailable')}
+              {contentSearchFailed ? t('searchDialog.contentUnavailable') : t('searchDialog.skippedSessions', { count: skippedSessions })}
             </div>
           )}
-          {searchQuery && titleResults.length === 0 && contentResults.length === 0 && !contentLoading && !contentSearchFailed && (
+          {searchQuery && query === searchQuery && titleResults.length === 0 && contentResults.length === 0 && !contentLoading && !contentSearchFailed && (
             <div className="py-14 text-center text-sm text-muted-foreground">
-              {t('searchDialog.noResults')}
+              {skippedSessions > 0 ? t('searchDialog.noMatchesInSearched') : t('searchDialog.noResults')}
             </div>
           )}
 

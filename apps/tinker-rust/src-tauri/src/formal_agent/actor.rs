@@ -206,11 +206,19 @@ impl Actor {
         }
     }
     pub fn core(&self, method: &str, params: Value) -> Result<Value> {
+        self.core_with_errors(method, params, core_error)
+    }
+    pub(super) fn core_with_errors(
+        &self,
+        method: &str,
+        params: Value,
+        map_error: fn(&str) -> DesktopError,
+    ) -> Result<Value> {
         let reply = self
             .runtime
             .dispatch(json!({"version":1,"id":"formal-host","method":method,"params":params}))?;
         if let Some(error) = reply.error {
-            return Err(core_error(&error.code));
+            return Err(map_error(&error.code));
         }
         reply.result.ok_or(DesktopError("invalidReply"))
     }
@@ -661,7 +669,7 @@ impl Actor {
     }
 }
 // core错误来自固定枚举，但跨JSON后仍以静态allowlist收口，绝不转发任意服务文本。
-fn core_error(code: &str) -> DesktopError {
+pub(super) fn core_error(code: &str) -> DesktopError {
     DesktopError(match code {
         "chainNotFound" => "chainNotFound",
         "chainClosed" => "chainClosed",

@@ -52,6 +52,7 @@ try {
     prepareRevision: transport.bootstrap.nativeConversationRevisions && !transport.bootstrap.queueing
       ? input => transport.invoke('agent:prepare-revision', input) : undefined,
     exportSessionTranscript: transport.exportSessionTranscript,
+    searchSessionMessages: transport.searchSessionMessages,
     projectBackups: transport.bootstrap.nativeProjectBackups ? createProjectBackups(transport.command) : undefined,
     projectDocuments: transport.bootstrap.nativeProjectDocuments ? createProjectDocuments(transport.command) : undefined,
     imageAssets,
