@@ -1,4 +1,5 @@
 import * as React from 'react'
+import { flushSync } from 'react-dom'
 import { FileText } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog'
@@ -172,6 +173,18 @@ function DocumentPanel({ workspaceId, onCite, source, api, close }: Props & {
           data-document-search-query value={query} disabled={pending === 'read'}
           className="min-w-0 flex-1 rounded border bg-background px-2 py-1 text-sm"
           onChange={event => changeQuery(event.target.value)}
+          onPaste={event => {
+            const text = event.clipboardData.getData('text/plain')
+            if (!/[\r\n]/.test(text)) return
+            event.preventDefault()
+            const input = event.currentTarget
+            const phrase = text.replace(/\s+/gu, space => /[\r\n]/.test(space) ? ' ' : space)
+            const start = input.selectionStart ?? input.value.length
+            const end = input.selectionEnd ?? start
+            const next = input.value.slice(0, start) + phrase + input.value.slice(end)
+            flushSync(() => changeQuery(next))
+            input.setSelectionRange(start + phrase.length, start + phrase.length)
+          }}
           onKeyDown={event => {
             if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
               event.preventDefault()
