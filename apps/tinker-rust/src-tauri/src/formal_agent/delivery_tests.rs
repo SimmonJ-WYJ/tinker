@@ -540,3 +540,91 @@ fn removing_a_session_between_search_pages_clears_a_collected_hit() {
     actor.poll_search();
     assert_eq!(result.try_recv().unwrap().unwrap()["value"], json!([]));
 }
+
+#[test]
+fn auto_archive_sweep_uses_the_cutoff_and_only_reschedules_after_a_day_or_policy_change() {
+    let (mut actor, _events, _mock, sid) = setup();
+    let modified = actor.session(&sid).unwrap()["updatedAt"].as_u64().unwrap();
+    let wall = modified + 14 * 86_400_000;
+    let none = Default::default();
+    let editing = std::collections::BTreeSet::from([sid.clone()]);
+    let sweep = |actor: &mut Actor, days, at, editing| {
+        actor
+            .archive_due(&actor.sessions().unwrap(), days, at, editing)
+            .unwrap()
+    };
+    assert_eq!(sweep(&mut actor, 0, wall, &none), 0);
+    assert_eq!(sweep(&mut actor, 14, wall, &none), 0);
+    assert_eq!(sweep(&mut actor, 7, wall, &editing), 0);
+    // 尚未落盘的编辑草稿也阻止当天的归档。关闭再启用将重新检查。
+    assert_eq!(sweep(&mut actor, 7, wall, &none), 0);
+    assert_eq!(sweep(&mut actor, 0, wall, &none), 0);
+    assert_eq!(sweep(&mut actor, 7, wall, &none), 1);
+    assert_eq!(actor.session(&sid).unwrap()["archived"], true);
+    actor
+        .core("sessions.update", json!({"sessionId":sid,"archived":false}))
+        .unwrap();
+    assert_eq!(sweep(&mut actor, 7, wall, &none), 0);
+    assert_eq!(sweep(&mut actor, 7, wall + 86_400_000, &none), 1);
+}
+
+#[test]
+fn auto_archive_protects_recent_imported_image_and_unsent_draft() {
+    let (mut actor, _events, _mock, image_sid) = setup();
+    let draft_sid = actor
+        .core(
+            "sessions.create",
+            json!({"profileId":"local-mock","title":"Draft","workspaceId":null,"reuseDraft":false}),
+        )
+        .unwrap()["sessionId"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let day = 86_400_000;
+    let now = actor.session(&draft_sid).unwrap()["updatedAt"]
+        .as_u64()
+        .unwrap()
+        + 30 * day;
+    let images = super::super::images::ImageWorkflow::open(actor.root.path(), None).unwrap();
+    let mut bytes = Vec::new();
+    png::Encoder::new(&mut bytes, 1, 1)
+        .write_header()
+        .unwrap()
+        .write_image_data(&[42])
+        .unwrap();
+    images
+        .store
+        .import_png(&image_sid, "fixture.png", &bytes, now)
+        .unwrap();
+    actor.images = Some(images);
+    let drafts = json!({draft_sid.clone(): "unsent fixture"});
+    actor
+        .platform
+        .invoke(
+            serde_json::from_value(json!({
+                "version":1, "channel":"settings:update","args":[{"sessionDrafts":drafts}],
+                "mutation":{"mutationId":"save-draft","expectedRevision":0}
+            }))
+            .unwrap(),
+        )
+        .unwrap();
+    assert_eq!(
+        actor
+            .archive_due(&actor.sessions().unwrap(), 7, now, &Default::default())
+            .unwrap(),
+        0
+    );
+    assert_eq!(
+        actor
+            .archive_due(
+                &actor.sessions().unwrap(),
+                7,
+                now + 8 * day,
+                &Default::default()
+            )
+            .unwrap(),
+        1
+    );
+    assert_eq!(actor.session(&image_sid).unwrap()["archived"], true);
+    assert_eq!(actor.session(&draft_sid).unwrap()["archived"], false);
+}

@@ -190,12 +190,9 @@ impl Actor {
                 json!(self.platform.create_project(name, from.as_deref())?)
             }
             "agent:list-sessions" => {
-                arity(&args, 0, 0)?;
-                json!(self
-                    .sessions()?
-                    .iter()
-                    .map(projection::session)
-                    .collect::<Vec<_>>())
+                arity(&args, 0, 1)?;
+                let rows = self.archive_session_list(&args)?;
+                json!(rows.iter().map(projection::session).collect::<Vec<_>>())
             }
             "agent:create-session" | "agent:get-or-create-draft-session" => {
                 let draft = c == "agent:get-or-create-draft-session";

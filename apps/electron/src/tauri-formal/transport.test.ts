@@ -1,3 +1,6 @@
+import { getDefaultStore } from 'jotai'
+import { agentSessionDraftsAtom } from '../renderer/atoms/agent-atoms'
+import { createAgentApi } from '../preload/domains/agent'
 import { describe, expect, test } from 'bun:test'
 import { createFormalTransport } from './transport.ts'
 import type { NativeBridge, NativeEvent, PlatformSnapshot } from './protocol.ts'
@@ -292,4 +295,44 @@ test('会话导出只携带当前代与所选会话 ID，系统面板不受普�
     command: 'exportSessionTranscript', generation: 'document-1', sessionId: 'selected-session',
   }))
   expect((await createFormalTransport(fixture().bridge, code => code)).exportSessionTranscript).toBeUndefined()
+})
+
+test('列表只向支持自动归档的宿主发送当前草稿 ID；超限安全退为只读', async () => {
+  const store = getDefaultStore()
+  const previous = store.get(agentSessionDraftsAtom)
+  const { bridge, calls } = fixture()
+  const original = bridge.request
+  bridge.request = async <T>(request: Record<string, unknown>): Promise<T> => {
+    const reply = await original<Record<string, unknown>>(request)
+    return (request.command === 'bootstrap' ? { ...reply, nativeSessionAutoArchive: true } : reply) as T
+  }
+  const transport = await createFormalTransport(bridge, code => code)
+  const list = createAgentApi(transport).listAgentSessions
+  const old = fixture()
+  const olderTransport = await createFormalTransport(old.bridge, code => code)
+  try {
+    store.set(agentSessionDraftsAtom, new Map([['empty', '']]))
+    await list()
+    expect(calls.at(-1)?.args).toEqual([])
+    store.set(agentSessionDraftsAtom, new Map([['draft', 'unsent text'], ['empty', '']]))
+    const first = list()
+    store.set(agentSessionDraftsAtom, new Map([['later', 'private later text']]))
+    await first
+    expect(calls.at(-1)?.args).toEqual([['draft']])
+    await list()
+    expect(calls.at(-1)?.args).toEqual([['later']])
+    await createAgentApi(olderTransport).listAgentSessions()
+    expect(old.calls.at(-1)?.args).toEqual([])
+    const full = new Map(Array.from({ length: 128 }, (_, index) => [String(index), 'private']))
+    store.set(agentSessionDraftsAtom, full)
+    await list()
+    expect(calls.at(-1)?.args).toEqual([[...full.keys()]])
+    store.set(agentSessionDraftsAtom, new Map(full).set('extra', 'private'))
+    await list()
+    expect(calls.at(-1)?.args).toEqual([null])
+  } finally {
+    store.set(agentSessionDraftsAtom, previous)
+    transport.dispose()
+    olderTransport.dispose()
+  }
 })

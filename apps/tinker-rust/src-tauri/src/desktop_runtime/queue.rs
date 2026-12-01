@@ -401,7 +401,7 @@ impl Inner {
             Err(e) => Err(e.into()),
         }
     }
-    fn queue_writable(&self) -> Result<()> {
+    pub(super) fn queue_writable(&self) -> Result<()> {
         if self.queue_blocked {
             Err(DesktopError("recoveryRequired"))
         } else {

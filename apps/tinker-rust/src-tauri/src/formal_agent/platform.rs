@@ -36,6 +36,12 @@ impl HostPlatform {
             Self::Credentialed(p) => p.require_workspace(key),
         }
     }
+    pub fn archive_after_days(&self) -> Result<u32> {
+        match self {
+            Self::Synthetic(p) => p.archive_after_days(),
+            Self::Credentialed(p) => p.archive_after_days(),
+        }
+    }
     pub fn channels(&self) -> Result<Value> {
         match self {
             Self::Synthetic(p) => p.channels(),

@@ -111,3 +111,105 @@ fn channel_replay_detects_tampering_without_invalidating_compacted_drafts() {
     assert!(FormalPlatform::open(&root, &profiles, env).is_err());
     assert_eq!(std::fs::read(file).unwrap(), bytes);
 }
+
+#[test]
+fn archive_policy_requires_a_durable_explicit_choice() {
+    let root =
+        TrustedRoot::create_temporary(std::env::temp_dir().canonicalize().unwrap().join(format!(
+            "tinker-tauri-formal-preview-archive-{}",
+            crate::credentialed_channels::catalog::random_reference().unwrap()
+        )))
+        .unwrap();
+    let profiles = local_mock_profiles("http://127.0.0.1:23456/v1/chat/completions").unwrap();
+    let open = || {
+        FormalPlatform::open(
+            &root,
+            &profiles,
+            HostEnvironment::new("darwin", false, false).unwrap(),
+        )
+    };
+    let platform = open().unwrap();
+    assert_eq!(platform.bootstrap().unwrap().settings.archive_after_days, 0);
+    let save = |patch: Value, revision: u64| PlatformRequest {
+        version: 1,
+        channel: "settings:update".into(),
+        args: vec![patch],
+        mutation: Some(Mutation {
+            mutation_id: format!("prefs-{revision}"),
+            expected_revision: revision,
+        }),
+    };
+    let get = PlatformRequest {
+        version: 1,
+        channel: "settings:get".into(),
+        args: vec![],
+        mutation: None,
+    };
+    let unrelated = save(json!({"sessionDrafts":{"s":"keep"}}), 0);
+    platform.invoke(unrelated.clone()).unwrap();
+    drop(platform);
+    // 旧快照含七天缺省值和真实已压缩的回执。
+    let file = root.path().join("formal-platform-v1/snapshot.json");
+    let mut state: Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+    state["settings"]
+        .as_object_mut()
+        .unwrap()
+        .remove("archiveAfterDays");
+    std::fs::write(&file, serde_json::to_vec(&state).unwrap()).unwrap();
+    assert_eq!(open().unwrap().archive_after_days().unwrap(), 0);
+    state["settings"]["archiveAfterDays"] = json!(7);
+    let legacy = serde_json::to_vec(&state).unwrap();
+    std::fs::write(&file, &legacy).unwrap();
+    let platform = open().unwrap();
+    assert_eq!(platform.archive_after_days().unwrap(), 0);
+    assert_eq!(platform.invoke(get).unwrap().value["archiveAfterDays"], 0);
+    assert_eq!(
+        platform.invoke(unrelated).unwrap().value["archiveAfterDays"],
+        0
+    );
+    assert_eq!(std::fs::read(&file).unwrap(), legacy);
+    let opt_in = save(json!({"archiveAfterDays":7}), 1);
+    assert_eq!(
+        platform.invoke(opt_in.clone()).unwrap().value["archiveAfterDays"],
+        7
+    );
+    assert!(platform
+        .invoke(save(json!({"archiveAfterDays":366}), 2))
+        .is_err());
+    drop(platform);
+    let platform = open().unwrap();
+    assert_eq!(platform.archive_after_days().unwrap(), 7);
+    assert_eq!(
+        platform
+            .invoke(opt_in.clone())
+            .unwrap()
+            .snapshot
+            .unwrap()
+            .settings
+            .archive_after_days,
+        7
+    );
+    platform
+        .invoke(save(json!({"archiveAfterDays":0}), 2))
+        .unwrap();
+    assert_eq!(
+        platform.invoke(opt_in).unwrap().value["archiveAfterDays"],
+        0
+    );
+    drop(platform);
+    assert_eq!(
+        open()
+            .unwrap()
+            .bootstrap()
+            .unwrap()
+            .settings
+            .archive_after_days,
+        0
+    );
+    // 保留明确禁用的回执时，不能把被改写的值当成旧默认值默默接受。
+    let mut state: Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+    state["settings"]["archiveAfterDays"] = json!(7);
+    std::fs::write(&file, serde_json::to_vec(&state).unwrap()).unwrap();
+    assert!(matches!(open(), Err(DesktopError("corruptSnapshot"))));
+    std::fs::remove_dir_all(root.path()).unwrap();
+}

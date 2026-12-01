@@ -58,6 +58,7 @@ pub struct Settings {
     pub notification_sound_enabled: bool,
     pub notification_sounds: NotificationSounds,
     pub send_with_cmd_enter: bool,
+    #[serde(default)]
     pub archive_after_days: u32,
     pub tab_state: TabState,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -95,7 +96,7 @@ impl Settings {
                 exit_plan_mode: None,
             },
             send_with_cmd_enter: false,
-            archive_after_days: 7,
+            archive_after_days: 0,
             tab_state: TabState::default(),
             session_drafts: BTreeMap::new(),
             sidebar_project_files_expanded_by_workspace: BTreeMap::new(),

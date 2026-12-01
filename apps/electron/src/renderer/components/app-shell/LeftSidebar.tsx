@@ -227,7 +227,12 @@ export function LeftSidebar({ width, forceExpanded = false }: LeftSidebarProps):
       window.electronAPI.listAgentSessions().then(setAgentSessions).catch(console.error)
     }
     window.addEventListener('focus', handleFocus)
-    return () => window.removeEventListener('focus', handleFocus)
+    // 原生宿主按策略与日期限制检查频率。持续打开的窗口也能更新最近列表。
+    const timer = window.__TAURI_FORMAL__ ? window.setInterval(handleFocus, 24 * 60 * 60 * 1000) : undefined
+    return () => {
+      window.removeEventListener('focus', handleFocus)
+      if (timer !== undefined) window.clearInterval(timer)
+    }
   }, [setAgentSessions])
 
   /** 请求删除会话（弹出确认框） */

@@ -61,6 +61,7 @@ pub(super) struct Actor {
     pub probe_epoch: Arc<std::sync::atomic::AtomicU64>,
     pub search: Option<super::search::Search>,
     pub queueing: bool,
+    pub archive_check: Option<(u32, u64)>,
     #[cfg(test)]
     pub queue_after_begin: Option<fn(&Actor)>,
     pub queue_terminal_receipts: BTreeMap<String, super::queue_bridge::QueueTerminalReceipt>,
@@ -98,6 +99,7 @@ impl Actor {
             probe_epoch: Arc::new(std::sync::atomic::AtomicU64::new(0)),
             search: None,
             queueing: false,
+            archive_check: None,
             #[cfg(test)]
             queue_after_begin: None,
             queue_terminal_receipts: BTreeMap::new(),
@@ -349,7 +351,7 @@ impl Actor {
                     e.resync = true;
                 }
                 Ok(Some(
-                    json!({"version":1,"generation":self.generation,"platformSnapshot":self.platform.bootstrap()?,"activeRuns":self.active_runs()?,"queueing":self.queueing,"nativeImages":self.images.is_some(),"nativeConversationRevisions":self.projects_supported(),"nativeImageAssetReads":self.images.is_some(),"nativeTaskLifecycle":self.native_task_lifecycle(),"nativeImageTaskLifecycle":self.native_task_lifecycle(),"nativeProjectTaskStatuses":self.native_task_lifecycle()&&self.projects_supported(),"nativeSessionTranscriptExport":cfg!(all(target_os="macos",feature="formal-preview"))&&self.projects_supported(),"nativeProjectBackups":cfg!(all(target_os="macos",feature="formal-preview"))&&self.projects_supported(),"nativeProjectDocuments":cfg!(all(target_os="macos",feature="formal-preview"))&&self.projects_supported(),"nativeProjectBinding":cfg!(all(target_os="macos",feature="formal-preview"))&&self.projects_supported(),"nativeSessionImport":cfg!(all(target_os="macos",feature="formal-preview"))&&self.projects_supported(),"nativeImageFiles":cfg!(all(target_os="macos",feature="formal-preview"))&&self.images.is_some(),"credentialedChannels":self.credentialed.is_some()}),
+                    json!({"version":1,"generation":self.generation,"platformSnapshot":self.platform.bootstrap()?,"activeRuns":self.active_runs()?,"queueing":self.queueing,"nativeImages":self.images.is_some(),"nativeConversationRevisions":self.projects_supported(),"nativeImageAssetReads":self.images.is_some(),"nativeTaskLifecycle":self.native_task_lifecycle(),"nativeImageTaskLifecycle":self.native_task_lifecycle(),"nativeProjectTaskStatuses":self.native_task_lifecycle()&&self.projects_supported(),"nativeSessionAutoArchive":true,"nativeSessionTranscriptExport":cfg!(all(target_os="macos",feature="formal-preview"))&&self.projects_supported(),"nativeProjectBackups":cfg!(all(target_os="macos",feature="formal-preview"))&&self.projects_supported(),"nativeProjectDocuments":cfg!(all(target_os="macos",feature="formal-preview"))&&self.projects_supported(),"nativeProjectBinding":cfg!(all(target_os="macos",feature="formal-preview"))&&self.projects_supported(),"nativeSessionImport":cfg!(all(target_os="macos",feature="formal-preview"))&&self.projects_supported(),"nativeImageFiles":cfg!(all(target_os="macos",feature="formal-preview"))&&self.images.is_some(),"credentialedChannels":self.credentialed.is_some()}),
                 ))
             }
             Command::Attach { observed, .. } => {

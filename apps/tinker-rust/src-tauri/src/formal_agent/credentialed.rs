@@ -51,6 +51,13 @@ enum Completion {
     Probe(Value),
 }
 impl Credentialed {
+    pub(super) fn preparing_text_for(&self, sid: &str) -> bool {
+        self.job
+            .as_ref()
+            .and_then(|job| job.send_owner.as_ref())
+            .is_some_and(|(owner, _)| owner == sid)
+    }
+
     pub fn new(
         platform: Arc<CredentialedPlatform>,
         vault: Arc<dyn CredentialVault>,

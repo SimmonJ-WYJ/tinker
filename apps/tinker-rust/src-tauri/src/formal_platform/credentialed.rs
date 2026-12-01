@@ -52,12 +52,7 @@ impl CredentialedPlatform {
         root.validate_channels()?;
         let mut store = store::Store::open(root)?;
         let state = if let Some(bytes) = store.bytes() {
-            let value: Value =
-                serde_json::from_slice(bytes).map_err(|_| DesktopError("corruptSnapshot"))?;
-            if value.get("version").and_then(Value::as_u64) != Some(VERSION as u64) {
-                return Err(DesktopError("unsupportedVersion"));
-            }
-            serde_json::from_value(value).map_err(|_| DesktopError("corruptSnapshot"))?
+            Persisted::decode_snapshot(bytes)?
         } else {
             let mut state = Persisted::initial(&[]);
             state.user_profile.user_name = "Local".into();
@@ -68,8 +63,7 @@ impl CredentialedPlatform {
         state::validate(&state, &policy)?;
         // 未完成候选也要完整验证；不能删除未知未来格式或据此删除vault条目。
         store.validate_pending(|bytes| {
-            let pending: Persisted =
-                serde_json::from_slice(bytes).map_err(|_| DesktopError("corruptSnapshot"))?;
+            let pending = Persisted::decode_snapshot(bytes)?;
             state::validate(&pending, &policy)?;
             if pending
                 .credential_catalog
@@ -150,6 +144,16 @@ impl CredentialedPlatform {
     }
     pub fn vault_scope(&self) -> VaultScope {
         self.scope.clone()
+    }
+    pub(crate) fn archive_after_days(&self) -> Result<u32> {
+        let inner = self
+            .inner
+            .lock()
+            .map_err(|_| DesktopError("recoveryRequired"))?;
+        if inner.frozen {
+            return Err(DesktopError("recoveryRequired"));
+        }
+        Ok(inner.state.settings.archive_after_days)
     }
     pub fn bootstrap(&self) -> Result<PlatformSnapshot> {
         let i = self

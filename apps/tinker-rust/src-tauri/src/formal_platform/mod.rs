@@ -129,12 +129,7 @@ impl FormalPlatform {
         let profiles = public_profiles(profiles)?;
         let (mut store, project_mode) = project_catalog::open_current(root)?;
         let state = if let Some(bytes) = store.bytes() {
-            let value: Value =
-                serde_json::from_slice(bytes).map_err(|_| DesktopError("corruptSnapshot"))?;
-            if value.get("version").and_then(Value::as_u64) != Some(VERSION as u64) {
-                return Err(DesktopError("unsupportedVersion"));
-            }
-            serde_json::from_value(value).map_err(|_| DesktopError("corruptSnapshot"))?
+            Persisted::decode_snapshot(bytes)?
         } else {
             Persisted::initial(&profiles)
         };
@@ -198,6 +193,16 @@ impl FormalPlatform {
             channels::base_url(p),
             p.models.iter().map(|m| m.model_id.clone()).collect(),
         ))
+    }
+    pub(crate) fn archive_after_days(&self) -> Result<u32> {
+        let inner = self
+            .inner
+            .lock()
+            .map_err(|_| DesktopError("recoveryRequired"))?;
+        if inner.store.publication_uncertain() {
+            return Err(DesktopError("recoveryRequired"));
+        }
+        Ok(inner.state.settings.archive_after_days)
     }
     pub fn bootstrap(&self) -> Result<PlatformSnapshot> {
         let inner = self
@@ -286,6 +291,39 @@ impl FormalPlatform {
     }
 }
 impl Persisted {
+    fn decode_snapshot(bytes: &[u8]) -> Result<Self> {
+        let corrupt = || DesktopError("corruptSnapshot");
+        let value: Value = serde_json::from_slice(bytes).map_err(|_| corrupt())?;
+        if value.get("version").and_then(Value::as_u64) != Some(VERSION as u64) {
+            return Err(DesktopError("unsupportedVersion"));
+        }
+        let mut state: Self = serde_json::from_value(value).map_err(|_| corrupt())?;
+        // 旧版在没有用户选择时也持久化 7。回执不会淘汰，且草稿压缩保留此偏好。
+        let choice = state
+            .receipts
+            .values()
+            .filter(|r| {
+                matches!(
+                    r.request.channel.as_str(),
+                    "settings:update" | "settings:update-sync"
+                )
+            })
+            .filter_map(|r| Some((r.revision, r.request.args.first()?.get("archiveAfterDays")?)))
+            .max_by_key(|(revision, _)| *revision);
+        match choice {
+            Some((_, days))
+                if days.as_u64() != Some(u64::from(state.settings.archive_after_days)) =>
+            {
+                return Err(corrupt())
+            }
+            None if matches!(state.settings.archive_after_days, 0 | 7) => {
+                state.settings.archive_after_days = 0
+            }
+            None => return Err(corrupt()),
+            _ => {}
+        }
+        Ok(state)
+    }
     fn initial(profiles: &[PublicProfile]) -> Self {
         Self {
             version: VERSION,
