@@ -153,8 +153,12 @@ impl RunStore {
     }
     pub(crate) fn find_location(&self, id: &str) -> Result<u8, RunError> {
         validate_id(id)?;
-        ensure_dir(&self.root)?;
-        ensure_dir(&self.context_root)?;
+        // 两个目录已在 open 时创建。定位历史记录时，目录消失或变成链接都必须报告错误。
+        for dir in [&self.root, &self.context_root] {
+            if !fs::symlink_metadata(dir)?.is_dir() {
+                return Err(RunError::UnsafePath);
+            }
+        }
         let mut found = None;
         for layout in [1, 2, 3] {
             if layout == 3 && !self.tools_exist()? {

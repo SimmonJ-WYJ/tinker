@@ -1,7 +1,7 @@
 /** 单 native listener、串行平台写入、按会话恢复屏障；不包含 Node 或 Electron。 */
 import { getDefaultStore } from 'jotai'
 import { agentSessionDraftsAtom } from '../renderer/atoms/agent-atoms.ts'
-import { isNativeChannelError } from '@asci/shared'
+import { AGENT_IPC_CHANNELS, isNativeChannelError, type AgentMessageSearchResult } from '@asci/shared'
 import { createCredentialTransport, isUncertainMutationFailure } from './credentials.ts'
 import { createQueueFrames } from './queue-frames.ts'
 import { createQueueControl, NativeQueueError } from './queue-control.ts'
@@ -15,6 +15,7 @@ import { MUTATION_CHANNELS, STREAM_CHANNELS } from './protocol.ts'
 const MAX_PROTECTED_DRAFTS = 128
 
 export interface FormalTransport extends PlatformTransport {
+  searchSessionMessages?(query: string): Promise<{ results: AgentMessageSearchResult[]; skippedSessions: number }>
   exportSessionTranscript?(sessionId: string): Promise<boolean>
   readonly bootstrap: Bootstrap
   readonly revision: number
@@ -332,6 +333,14 @@ export async function createFormalTransport(native: NativeBridge, translate: (co
     invoke<T>(channel: string, ...args: unknown[]) { return invokeWithSignal<T>(undefined, channel, ...args) },
     invokeWithSignal,
     command,
+    async searchSessionMessages(query) {
+      if (closing || disposed) throw new Error(translate(closing ? 'closing' : 'staleGeneration'))
+      const { value, skippedSessions = 0 } = await command<{ value: AgentMessageSearchResult[]; skippedSessions?: number }>('invoke', {
+        channel: AGENT_IPC_CHANNELS.SEARCH_MESSAGES, args: [query],
+      })
+      if (!Array.isArray(value) || !Number.isSafeInteger(skippedSessions) || skippedSessions < 0) throw new Error('invalidReply')
+      return { results: value, skippedSessions }
+    },
     exportSessionTranscript: bootstrap.nativeSessionTranscriptExport ? async sessionId => {
       const { value } = await command<{ value: unknown }>('exportSessionTranscript', { sessionId })
       if (typeof value !== 'boolean') throw new Error('invalidReply')

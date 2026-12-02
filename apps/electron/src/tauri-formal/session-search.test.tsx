@@ -9,7 +9,7 @@ import { AgentMessages } from '../renderer/components/agent/AgentMessages.tsx'
 import { SearchDialog } from '../renderer/components/app-shell/SearchDialog.tsx'
 import { TooltipProvider } from '../renderer/components/ui/tooltip.tsx'
 import { agentSessionsAtom, currentAgentSessionIdAtom } from '../renderer/atoms/agent-atoms.ts'
-import { searchDialogOpenAtom } from '../renderer/atoms/search-atoms.ts'
+import { searchDialogOpenAtom, searchMessageTargetAtom } from '../renderer/atoms/search-atoms.ts'
 import { setAppLanguage } from '../renderer/lib/i18n.ts'
 import { createFormalTransport } from './transport.ts'
 import type { NativeBridge } from './protocol.ts'
@@ -85,6 +85,40 @@ test('native content result opens archived session and focuses the matching queu
   await act(async () => transport.dispose())
 })
 
+test('partial search keeps the title action and exact message target when both match', async () => {
+  await setAppLanguage('en')
+  const store = createStore()
+  store.set(searchDialogOpenAtom, true)
+  store.set(agentSessionsAtom, [{ id: 'known', title: 'Orchid notes', createdAt: 0, updatedAt: 0 }])
+  const queries: unknown[] = []
+  const transport = await createFormalTransport({
+    listen: async () => () => {},
+    request: async <T,>(request: Record<string, unknown>): Promise<T> => {
+      if (request.command === 'bootstrap') return {
+        generation: 'doc', activeRuns: [], platformSnapshot: { revision: 0, settings: {}, theme: {}, chrome: {} },
+      } as T
+      if (request.channel !== 'agent:search-messages') throw Error('unexpected request')
+      queries.push(request.args)
+      return { skippedSessions: 1, value: [{
+        sessionId: 'known', sessionTitle: 'Orchid notes', messageId: 'exact', role: 'assistant',
+        snippet: 'Orchid care', matchStart: 0, matchLength: 6,
+      }] } as T
+    },
+  }, code => code)
+  window.electronAPI = createDesktopApi(transport)
+  window.__TAURI_FORMAL__ = { hydrated() {}, searchSessionMessages: transport.searchSessionMessages }
+  try {
+    render(<Provider store={store}><SearchDialog /></Provider>)
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: 'Orchid' } })
+    expect(await screen.findByRole('status')).toHaveTextContent("Couldn't search messages in 1 conversation.")
+    expect(screen.getByRole('button', { name: /^Orchid notes$/i })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: /Orchid care/i }))
+    expect(store.get(searchDialogOpenAtom)).toBe(false)
+    expect(store.get(searchMessageTargetAtom)).toEqual({ sessionId: 'known', messageId: 'exact' })
+    expect(queries).toEqual([['Orchid']])
+  } finally { transport.dispose() }
+})
+
 test('native content search reports unavailable history separately from no matches and ignores an older reply', async () => {
   await setAppLanguage('en')
   const store = createStore()
@@ -102,15 +136,16 @@ test('native content search reports unavailable history separately from no match
       requests.push(query)
       if (query === 'old') {
         await new Promise<void>(resolve => { releaseOld = resolve })
-        return { value: [{ sessionId: 'old', sessionTitle: 'Superseded hit', messageId: 'x', role: 'user', snippet: 'old', matchStart: 0, matchLength: 3 }] } as T
+        return { skippedSessions: 12, value: [{ sessionId: 'old', sessionTitle: 'Superseded hit', messageId: 'x', role: 'user', snippet: 'old', matchStart: 0, matchLength: 3 }] } as T
       }
+      if (query === 'partial') return { value: [], skippedSessions: 2 } as T
       if (query === 'unreadable') throw { code: 'storeIo' }
       return { value: [] } as T
     },
   }
   const transport = await createFormalTransport(bridge, code => code)
   window.electronAPI = createDesktopApi(transport)
-  window.__TAURI_FORMAL__ = { hydrated: () => {} }
+  window.__TAURI_FORMAL__ = { hydrated() {}, searchSessionMessages: transport.searchSessionMessages }
   render(<Provider store={store}><SearchDialog /></Provider>)
   const input = screen.getByRole('textbox')
   fireEvent.change(input, { target: { value: 'old' } })
@@ -120,7 +155,17 @@ test('native content search reports unavailable history separately from no match
   expect(screen.queryByText('No matches found')).toBeNull()
   await act(async () => { releaseOld?.() })
   expect(screen.queryByRole('button', { name: /Superseded hit/ })).toBeNull()
+  expect(screen.getByRole('status')).toHaveTextContent('Could not search conversation messages.')
+  fireEvent.change(input, { target: { value: 'partial' } })
+  expect(await screen.findByText('No matches in the messages searched.')).toBeInTheDocument()
+  expect(screen.getByRole('status')).toHaveTextContent("Couldn't search messages in 2 conversations.")
+  expect(screen.queryByText('No matches found')).toBeNull()
+  await act(async () => { await setAppLanguage('zh') })
+  expect(screen.getByRole('status')).toHaveTextContent('有 2 个对话的消息未能搜索。')
+  expect(screen.getByText('已搜索的消息中没有匹配项。')).toBeInTheDocument()
+  await act(async () => { await setAppLanguage('en') })
   fireEvent.change(input, { target: { value: 'new' } })
+  expect(screen.queryByRole('status')).toBeNull()
   expect(await screen.findByText('No matches found')).toBeInTheDocument()
   expect(screen.queryByRole('status')).toBeNull()
   transport.dispose()
